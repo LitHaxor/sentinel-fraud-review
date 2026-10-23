@@ -1,0 +1,27 @@
+{
+  "name": "qwen2.5-0.5b",
+  "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "adapter": "models/adapters/qwen2.5-0.5b",
+  "threshold": 0.15,
+  "category_fraud_rates": {
+    "entertainment": 0.002478,
+    "food_dining": 0.001651,
+    "gas_transport": 0.004694,
+    "grocery_net": 0.002948,
+    "grocery_pos": 0.014098,
+    "health_fitness": 0.001549,
+    "home": 0.001608,
+    "kids_pets": 0.002114,
+    "misc_net": 0.014458,
+    "misc_pos": 0.003139,
+    "personal_care": 0.002424,
+    "shopping_net": 0.017561,
+    "shopping_pos": 0.007225,
+    "travel": 0.002864
+  },
+  "gate": {
+    "min_holdout_auc": 0.93,
+    "min_holdout_recall": 0.84,
+    "min_holdout_precision": 0.82
+  }
+}

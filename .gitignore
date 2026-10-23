@@ -38,3 +38,7 @@ kaggle.json
 .DS_Store
 .idea/
 .vscode/
+
+# Model adapters: only the one the app uses (models/best.json) is committed
+models/adapters/*
+!models/adapters/qwen2.5-0.5b/
