@@ -6,10 +6,11 @@ Status: design stage.
 
 ## Setup
 
-Python 3.12 (pinned in `.python-version`) with [uv](https://docs.astral.sh/uv/):
+Needs Python 3.12 (pinned in `.python-version`) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv venv
+make init
 source .venv/bin/activate
-uv pip install -r requirements/dev.txt
 ```
+
+`make init` creates `.venv`, installs `requirements/dev.txt` and downloads the datasets into `datasets/` (ignored by git).
