@@ -8,7 +8,8 @@ requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "."]
+include = ["utils*", "apps*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

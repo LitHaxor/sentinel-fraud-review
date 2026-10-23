@@ -41,7 +41,7 @@ def number(value):
 
 
 def build_record(txn, row, text, probability):
-    threshold = model.settings()["threshold"]
+    threshold = model.settings()["hold_threshold"]
     features = {}
     for column in FEATURE_COLUMNS:
         features[column] = number(row[column])

@@ -9,7 +9,8 @@ SETTINGS = {
     "name": "test-model",
     "base_model": "none",
     "adapter": "none",
-    "threshold": 0.5,
+    "threshold": 0.15,
+    "hold_threshold": 0.5,
     "category_fraud_rates": {
         "entertainment": 0.0022,
         "food_dining": 0.0016,

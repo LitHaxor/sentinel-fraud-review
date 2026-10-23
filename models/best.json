@@ -23,5 +23,6 @@
     "min_holdout_auc": 0.93,
     "min_holdout_recall": 0.84,
     "min_holdout_precision": 0.82
-  }
+  },
+  "hold_threshold": 0.55
 }

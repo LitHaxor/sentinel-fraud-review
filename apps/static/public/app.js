@@ -115,6 +115,7 @@ function renderReview(record) {
   return `
     <div class="rounded-md bg-amber-50 p-3">
       <div class="mb-1 text-xs font-semibold uppercase tracking-wide text-amber-800">Why it was held</div>
+      <p class="mb-2 text-xs text-amber-700">Written by a small AI model. Check it against the facts below.</p>
       <p class="whitespace-pre-line text-sm">${escape(review.explanation)}</p>
       <p class="mt-2 text-sm"><span class="font-medium">Recommendation:</span> ${escape(review.recommendation)}</p>
       <p class="mt-1 text-xs text-amber-800">The AI only recommends. You decide.</p>

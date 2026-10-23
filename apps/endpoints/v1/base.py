@@ -15,4 +15,4 @@ router.include_router(live_router)
 @router.get("/health", tags=["health"])
 async def health():
     settings = model.settings()
-    return {"status": "ok", "model": settings["name"], "threshold": settings["threshold"]}
+    return {"status": "ok", "model": settings["name"], "threshold": settings["hold_threshold"]}
