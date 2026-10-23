@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Docs (kept local)
+docs/
+
+# Data and runs (raw data is never committed)
+datasets/
+mlruns/
+mlartifacts/
+
+# Secrets
+.env
+.env.*
+kaggle.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
