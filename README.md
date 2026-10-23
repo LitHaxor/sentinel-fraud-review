@@ -13,9 +13,12 @@ Faker stream ──> card history features ──> transaction as text ──> Q
                                        below the hold line: approved      │ at or above: held
                                                                           v
               LangGraph review: facts in code ─> guideline search ─> block or verify? ─> note written by the model
-                                                                          │
-              UI over a websocket: live feed, why it was held, chat with the agent, Release / Verify / Block
+                                                                          │                ─> decision card
+              UI over a websocket: a searchable, sortable table of the live stream and a chat with the agent.
+              The agent posts its review and a decision card; you approve, pick another action, or ask first.
 ```
+
+The agent never acts by itself. Every action is a card in the chat that a person has to press: the review ends with one (recommended action first), asking "should I block it?" in the chat gets one, and requesting verification is followed by one that asks what the customer said.
 
 ## Quick start
 
@@ -69,10 +72,10 @@ apps/                         FastAPI app
   endpoints/v1/base.py        /api/v1, /api/v1/health
   endpoints/v1/transactions/  routers, schemas, service: the scoring pipeline, decisions, chat
   endpoints/v1/stream/        Faker generator and the stream loop
-  endpoints/v1/agent/         LangGraph graphs, prompts, guideline search
+  endpoints/v1/agent/         LangGraph graphs, prompts, guideline search, decision cards
   endpoints/v1/live/          the websocket
   kb/guidelines/              fictional review guidelines (KYC, verification, patterns, ...)
-  static/public/              index.html and app.js (Tailwind)
+  static/public/              index.html and app.js (Tailwind, IBM Plex, Phosphor icons from CDNs)
 src/utils/                    datacleaner, features, text, llm: shared by notebooks, app and tests
 notebooks/                    1 to 4
 models/best.json              the chosen model, its thresholds and its CI gate
@@ -102,6 +105,7 @@ CI (`.github/workflows/ci.yml`) runs two jobs on every push: lint and tests, the
 | POST | `/api/v1/transactions` | score one transaction by hand |
 | GET | `/api/v1/transactions/{id}` | one transaction, with its review and chat |
 | POST | `/api/v1/transactions/{id}/decision` | `release`, `request_verification` or `block` |
-| POST | `/api/v1/transactions/{id}/chat` | ask the agent about a held transaction |
+| POST | `/api/v1/transactions/{id}/chat` | ask the agent about any transaction; may return a decision card |
+| POST | `/api/v1/transactions/{id}/chat/{index}/answer` | press an option on the decision card at that chat position (or `dismiss`) |
 | GET, POST | `/api/v1/stream`, `/api/v1/stream/start`, `/api/v1/stream/stop` | the Faker stream |
 | WS | `/api/v1/ws` | live events: transaction, review, status, chat |

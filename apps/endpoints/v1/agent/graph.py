@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 from apps.core import model
-from apps.endpoints.v1.agent import kb, prompts
+from apps.endpoints.v1.agent import cards, kb, prompts
 
 BLOCK = "Block the card and re-verify the customer's identity (KYC) before any new transaction."
 VERIFY = "Ask the customer to confirm this transaction, and release it if they do."
@@ -16,13 +16,16 @@ class ReviewState(TypedDict, total=False):
     facts: list[str]
     guidelines: list[dict]
     recommendation: str
+    action: str
     explanation: str
+    card: dict
 
 
 class ChatState(TypedDict, total=False):
     record: dict
     messages: Annotated[list, add_messages]
     guidelines: list[dict]
+    card: dict | None
 
 
 # Review: facts and the recommendation come from code; the model only writes the explanation.
@@ -70,15 +73,20 @@ def strength(state):
 
 
 def recommend_block(state):
-    return {"recommendation": BLOCK}
+    return {"recommendation": BLOCK, "action": "block"}
 
 
 def recommend_verify(state):
-    return {"recommendation": VERIFY}
+    return {"recommendation": VERIFY, "action": "request_verification"}
 
 
 def explain(state):
     return {"explanation": model.chat(prompts.review_messages(state))}
+
+
+def ask_for_decision(state):
+    # Human in the loop: the review ends with a card the admin must answer.
+    return {"card": cards.review_card(state["action"])}
 
 
 review_builder = StateGraph(ReviewState)
@@ -87,6 +95,7 @@ review_builder.add_node("find_guidelines", find_guidelines)
 review_builder.add_node("recommend_block", recommend_block)
 review_builder.add_node("recommend_verify", recommend_verify)
 review_builder.add_node("explain", explain)
+review_builder.add_node("ask_for_decision", ask_for_decision)
 review_builder.add_edge(START, "gather_facts")
 review_builder.add_edge("gather_facts", "find_guidelines")
 review_builder.add_conditional_edges(
@@ -94,7 +103,8 @@ review_builder.add_conditional_edges(
 )
 review_builder.add_edge("recommend_block", "explain")
 review_builder.add_edge("recommend_verify", "explain")
-review_builder.add_edge("explain", END)
+review_builder.add_edge("explain", "ask_for_decision")
+review_builder.add_edge("ask_for_decision", END)
 review_graph = review_builder.compile()
 
 
@@ -109,15 +119,35 @@ def retrieve(state):
 
 def respond(state):
     reply = model.chat(prompts.chat_messages(state))
-    return {"messages": [{"role": "assistant", "content": reply}]}
+    # Clear the card from the last turn; offer_card sets a new one when it is asked for.
+    return {"messages": [{"role": "assistant", "content": reply}], "card": None}
+
+
+def wants_action(state):
+    record = state["record"]
+    if record["status"] not in ["held", "verification_requested"]:
+        return "done"
+    if cards.detect_intent(state["messages"][-2].content) is None:
+        return "done"
+    return "offer_card"
+
+
+def offer_card(state):
+    # The admin asked about an action: answer, then ask them to approve it with one press.
+    action = cards.detect_intent(state["messages"][-2].content)
+    return {"card": cards.intent_card(action, state["record"])}
 
 
 chat_builder = StateGraph(ChatState)
 chat_builder.add_node("retrieve", retrieve)
 chat_builder.add_node("respond", respond)
+chat_builder.add_node("offer_card", offer_card)
 chat_builder.add_edge(START, "retrieve")
 chat_builder.add_edge("retrieve", "respond")
-chat_builder.add_edge("respond", END)
+chat_builder.add_conditional_edges(
+    "respond", wants_action, {"offer_card": "offer_card", "done": END}
+)
+chat_builder.add_edge("offer_card", END)
 chat_graph = chat_builder.compile(checkpointer=InMemorySaver())
 
 
@@ -143,6 +173,7 @@ def review(record):
         "recommendation": result["recommendation"],
         "explanation": result["explanation"],
         "guidelines": citations(result["guidelines"]),
+        "card": result["card"],
     }
 
 
@@ -151,4 +182,8 @@ def chat(record, message):
     result = chat_graph.invoke(
         {"record": record, "messages": [{"role": "user", "content": message}]}, config
     )
-    return {"reply": result["messages"][-1].content, "guidelines": citations(result["guidelines"])}
+    return {
+        "reply": result["messages"][-1].content,
+        "guidelines": citations(result["guidelines"]),
+        "card": result.get("card"),
+    }

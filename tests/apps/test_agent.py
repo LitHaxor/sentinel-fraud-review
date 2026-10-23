@@ -1,6 +1,6 @@
 from apps import configs
 from apps.core import model
-from apps.endpoints.v1.agent import graph
+from apps.endpoints.v1.agent import graph, prompts
 from apps.endpoints.v1.agent.kb import load_sections, search
 
 
@@ -23,6 +23,7 @@ def record(probability=0.95, **feature_changes):
     features.update(feature_changes)
     return {
         "txn_id": "t1",
+        "card_id": "card_0001",
         "amount": features["amount"],
         "category": "shopping_net",
         "text": "Amount: $829.19 at Kub-Mann, category shopping_net.",
@@ -80,6 +81,56 @@ def test_weak_case_recommends_verification(fake_model):
     result = graph.review(weak)
     assert result["recommendation"] == graph.VERIFY
     assert len(result["facts"]) == 1
+
+
+def test_chat_prompt_for_an_approved_transaction_says_why_it_went_through():
+    approved = record(probability=0.03)
+    approved["status"] = "approved"
+    state = {"record": approved, "guidelines": [], "messages": []}
+
+    context = prompts.chat_messages(state)[0]["content"]
+
+    assert "status: approved" in context
+    assert "0.03" in context
+    assert "below the hold line of 0.50" in context
+    assert "Why it was held" not in context
+
+
+def test_chat_prompt_for_a_held_transaction_includes_the_review():
+    held = record()
+    held["review"] = {"explanation": "Three charges in an hour, 15.9x the usual amount."}
+    state = {"record": held, "guidelines": [], "messages": []}
+
+    context = prompts.chat_messages(state)[0]["content"]
+
+    assert "Why it was held: Three charges in an hour, 15.9x the usual amount." in context
+
+
+def test_review_ends_by_asking_the_admin_to_decide(fake_model):
+    result = graph.review(record())
+    assert result["card"]["options"][0]["action"] == "block"
+    assert result["card"]["options"][0]["recommended"] is True
+
+
+def test_chat_offers_a_decision_card_only_when_asked_for_an_action(fake_model):
+    held = record()
+    held["txn_id"] = "chat-card-test"
+
+    asked = graph.chat(held, "Should I block the card?")
+    assert asked["card"]["options"][0]["action"] == "block"
+
+    # The card from the last turn must not come back on a plain question.
+    plain = graph.chat(held, "Why was it held?")
+    assert plain["card"] is None
+
+
+def test_chat_offers_no_card_for_an_approved_transaction(fake_model):
+    approved = record(probability=0.03)
+    approved["status"] = "approved"
+    approved["txn_id"] = "chat-approved-test"
+
+    answer = graph.chat(approved, "Should I block the card?")
+    assert answer["card"] is None
 
 
 def test_chat_remembers_the_conversation(fake_model, monkeypatch):

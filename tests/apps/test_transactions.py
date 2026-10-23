@@ -77,10 +77,19 @@ def test_request_verification_keeps_the_transaction_open(client):
     assert second.json()["status"] == "blocked"
 
 
-def test_approved_transaction_cannot_be_decided_or_chatted(client):
+def test_approved_transaction_cannot_be_decided(client):
     client.post(URL, json=txn(amount=10.0))
     assert client.post(f"{URL}/t1/decision", json={"action": "block"}).status_code == 409
-    assert client.post(f"{URL}/t1/chat", json={"message": "why?"}).status_code == 409
+
+
+def test_approved_transaction_can_be_chatted_about(client):
+    client.post(URL, json=txn(amount=10.0))
+    response = client.post(f"{URL}/t1/chat", json={"message": "Why was this approved?"})
+    assert response.status_code == 200
+
+    record = client.get(f"{URL}/t1").json()
+    assert record["status"] == "approved"
+    assert [message["role"] for message in record["chat"]] == ["admin", "assistant"]
 
 
 def test_chat_replies_with_guidelines_and_keeps_history(client):
@@ -90,7 +99,78 @@ def test_chat_replies_with_guidelines_and_keeps_history(client):
     assert body["guidelines"][0]["doc"].endswith(".md")
 
     record = client.get(f"{URL}/t1").json()
-    assert [message["role"] for message in record["chat"]] == ["admin", "assistant"]
+    # The review's decision card comes first, then the admin's question and the reply.
+    assert [message["role"] for message in record["chat"]] == ["assistant", "admin", "assistant"]
+
+
+def answer(client, index, action, note=""):
+    return client.post(f"{URL}/t1/chat/{index}/answer", json={"action": action, "note": note})
+
+
+def test_held_transaction_gets_a_decision_card_in_the_chat(client):
+    record = client.post(URL, json=txn()).json()
+    card_message = record["chat"][0]
+    assert card_message["role"] == "assistant"
+    assert card_message["answer"] is None
+    assert card_message["card"]["options"][0] == {
+        "action": "block",
+        "label": "Block card",
+        "recommended": True,
+    }
+
+
+def test_answering_the_card_decides_and_logs_an_event(client):
+    client.post(URL, json=txn())
+    record = answer(client, 0, "release", "customer confirmed by phone").json()
+
+    assert record["status"] == "released"
+    assert record["chat"][0]["answer"]["action"] == "release"
+    assert record["chat"][-1] == {
+        "role": "event",
+        "content": "You released this transaction. Note: customer confirmed by phone",
+    }
+
+
+def test_request_verification_adds_a_follow_up_card(client):
+    client.post(URL, json=txn())
+    record = answer(client, 0, "request_verification").json()
+
+    assert record["status"] == "verification_requested"
+    follow_up = record["chat"][-1]
+    assert [option["action"] for option in follow_up["card"]["options"]] == ["release", "block"]
+
+    final = answer(client, len(record["chat"]) - 1, "block").json()
+    assert final["status"] == "blocked"
+
+
+def test_card_cannot_be_answered_twice_or_with_an_option_it_does_not_offer(client):
+    client.post(URL, json=txn())
+    assert answer(client, 0, "dismiss").status_code == 422
+    assert answer(client, 0, "release").status_code == 200
+    assert answer(client, 0, "block").status_code == 409
+
+    events = client.get(f"{URL}/t1").json()["chat"]
+    event_index = len(events) - 1
+    assert answer(client, event_index, "block").status_code == 404
+    assert answer(client, 99, "block").status_code == 404
+
+
+def test_asking_for_an_action_in_chat_offers_a_card_that_can_be_dismissed(client):
+    client.post(URL, json=txn())
+    body = client.post(f"{URL}/t1/chat", json={"message": "Should I block the card?"}).json()
+    assert [option["action"] for option in body["card"]["options"]] == ["block", "dismiss"]
+
+    chat = client.get(f"{URL}/t1").json()["chat"]
+    record = answer(client, len(chat) - 1, "dismiss").json()
+    assert record["status"] == "held"
+    assert record["chat"][-1] == {"role": "event", "content": "You dismissed the suggestion."}
+
+
+def test_decision_endpoint_closes_open_cards(client):
+    client.post(URL, json=txn())
+    record = client.post(f"{URL}/t1/decision", json={"action": "release"}).json()
+    assert record["chat"][0]["answer"]["action"] == "superseded"
+    assert record["chat"][-1] == {"role": "event", "content": "You released this transaction."}
 
 
 def test_websocket_receives_new_transactions(client):

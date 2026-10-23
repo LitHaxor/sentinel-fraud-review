@@ -4,63 +4,125 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fraud review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+      --color-ink: #0f2a4a;
+      --color-ground: #eef1f5;
+      --color-rule: #d8dee7;
+      --color-accent: #1d4ed8;
+      --color-accent-soft: #e6eeff;
+    }
+  </style>
   <style>
-    @keyframes arrive { from { background-color: #fef3c7; } to { background-color: transparent; } }
-    .arrive { animation: arrive 1.6s ease-out; }
+    ::selection { background: #1d4ed8; color: #fff; }
+    * { scrollbar-width: thin; scrollbar-color: #b8c2d0 transparent; }
+    @keyframes arrive { from { background-color: #dbe6ff; } }
+    .arrive { animation: arrive 1.2s ease-out; }
+    @keyframes typing { 50% { opacity: 0.35; } }
+    .typing { animation: typing 1.2s ease-in-out infinite; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 antialiased">
-  <header class="border-b border-slate-200 bg-white">
-    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-4 px-4 py-3">
-      <div class="mr-auto">
-        <h1 class="text-lg font-semibold tracking-tight">Fraud review</h1>
-        <p class="text-xs text-slate-500">Live card transactions. The model holds suspicious ones; you decide.</p>
-      </div>
-      <span id="model" class="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">model: …</span>
-      <span id="socket" class="flex items-center gap-1.5 text-xs text-slate-500">
-        <span class="h-2 w-2 rounded-full bg-slate-300"></span>connecting
-      </span>
-      <button id="stream-button" class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">Start stream</button>
-    </div>
-  </header>
-
-  <main class="mx-auto max-w-[1400px] px-4 py-4">
-    <section id="stats" class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"></section>
-
-    <div class="grid gap-4 lg:grid-cols-5">
-      <section class="rounded-lg border border-slate-200 bg-white lg:col-span-3">
-        <div class="flex items-center gap-2 border-b border-slate-200 px-4 py-2">
-          <h2 class="mr-auto text-sm font-semibold">Transactions</h2>
-          <div id="filters" class="flex gap-1 text-xs">
-            <button data-filter="all" class="rounded px-2 py-1">All</button>
-            <button data-filter="open" class="rounded px-2 py-1">Needs review</button>
-            <button data-filter="decided" class="rounded px-2 py-1">Decided</button>
-          </div>
+<body class="bg-ground font-sans text-slate-900 antialiased">
+  <div class="flex min-h-screen flex-col lg:h-screen">
+    <header class="bg-ink text-white">
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pt-3">
+        <div class="mr-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+          <i class="ph-fill ph-shield-check text-xl text-white" aria-hidden="true"></i>
+          <h1 class="text-base font-semibold">Fraud review</h1>
+          <span id="model" class="text-xs text-white/70"></span>
         </div>
-        <div class="max-h-[calc(100vh-260px)] overflow-y-auto">
-          <table class="w-full text-sm">
-            <thead class="sticky top-0 bg-slate-50 text-left text-xs text-slate-500">
-              <tr>
-                <th class="px-4 py-2 font-medium">Time</th>
-                <th class="px-2 py-2 font-medium">Card</th>
-                <th class="px-2 py-2 font-medium">Merchant</th>
-                <th class="px-2 py-2 text-right font-medium">Amount</th>
-                <th class="px-2 py-2 font-medium">Risk</th>
-                <th class="px-4 py-2 font-medium">Status</th>
-              </tr>
+        <span id="socket" class="flex items-center gap-1.5 text-xs text-white/80">
+          <span class="h-2 w-2 rounded-full bg-white/40"></span>connecting
+        </span>
+        <button id="stream-button" class="flex items-center gap-1.5 rounded-sm bg-white px-3 py-1 text-sm font-medium text-ink hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Start stream</button>
+      </div>
+      <div class="px-4 pt-2 pb-3">
+        <div class="mb-1 flex justify-between gap-4 text-[11px] text-white/70">
+          <span>Risk of the last 150 transactions, newest on the right. Click a bar to open it.</span>
+          <span id="tape-legend" class="hidden items-center gap-1.5 whitespace-nowrap sm:flex"></span>
+        </div>
+        <div class="relative h-12 border-b border-white/25">
+          <div id="tape" class="flex h-full items-end justify-end gap-px"></div>
+          <div id="hold-line" class="pointer-events-none absolute inset-x-0 border-t border-dashed border-white/60"></div>
+        </div>
+      </div>
+    </header>
+
+    <dl id="stats" class="grid grid-cols-3 divide-x divide-rule border-b border-rule bg-white lg:grid-cols-6"></dl>
+
+    <main class="grid flex-1 gap-px bg-rule lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:grid-rows-[minmax(0,1fr)]">
+      <section class="flex min-h-0 min-w-0 flex-col bg-white">
+        <div class="flex flex-wrap items-center gap-2 border-b border-rule px-3 py-2">
+          <label class="relative min-w-48 flex-1">
+            <span class="sr-only">Search</span>
+            <i class="ph ph-magnifying-glass pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-slate-500" aria-hidden="true"></i>
+            <input id="search" type="search" placeholder="Search merchant or card" autocomplete="off"
+              class="w-full rounded-sm border border-rule py-1 pr-2 pl-7 text-sm placeholder:text-slate-500 focus:border-accent focus:outline-none">
+          </label>
+          <div id="status-filter" class="flex overflow-hidden rounded-sm border border-rule text-xs" role="group" aria-label="Status"></div>
+          <label class="sr-only" for="category">Category</label>
+          <select id="category" class="rounded-sm border border-rule bg-white py-1 pr-7 pl-2 text-xs focus:border-accent focus:outline-none"></select>
+          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700">
+            <input id="above-hold" type="checkbox" class="h-3.5 w-3.5 accent-accent">
+            <span id="above-hold-label">Risk at or above hold line</span>
+          </label>
+          <span id="count" class="font-mono text-xs text-slate-600" hidden></span>
+          <button id="clear-filters" class="flex items-center gap-1 text-xs text-accent hover:underline" hidden><i class="ph ph-x-circle" aria-hidden="true"></i>Clear filters</button>
+          <span id="paused" class="flex items-center gap-1 text-xs text-slate-600" hidden></span>
+          <button id="export" class="ml-auto flex items-center gap-1.5 rounded-sm border border-rule px-2 py-1 text-xs hover:border-slate-500">
+            <i class="ph ph-download-simple" aria-hidden="true"></i>Export CSV
+          </button>
+        </div>
+        <div id="feed" class="max-h-[65vh] overflow-auto lg:max-h-none lg:flex-1">
+          <table class="w-full min-w-[820px] text-[13px]">
+            <thead class="sticky top-0 z-10 bg-ground text-left text-xs text-slate-600">
+              <tr id="head-row"></tr>
             </thead>
             <tbody id="rows"></tbody>
           </table>
-          <p id="empty" class="px-4 py-10 text-center text-sm text-slate-400">Waiting for transactions…</p>
+          <div id="empty" class="px-4 py-12 text-center text-sm text-slate-600" hidden></div>
         </div>
       </section>
 
-      <section id="panel" class="rounded-lg border border-slate-200 bg-white lg:col-span-2">
-        <p class="px-4 py-10 text-center text-sm text-slate-400">Select a transaction to review it.</p>
+      <section id="panel" class="flex min-h-[640px] min-w-0 flex-col bg-white lg:min-h-0">
+        <div id="panel-empty" class="m-auto max-w-xs px-6 py-10 text-center">
+          <i class="ph ph-chat-circle-dots text-3xl text-slate-400" aria-hidden="true"></i>
+          <p class="mt-2 text-sm font-medium">Open a transaction to talk to the fraud agent</p>
+          <p class="mt-1 text-sm text-slate-600">Click a row or a bar in the risk tape. In the table,
+            <kbd class="rounded-xs border border-rule px-1 font-mono text-xs">↑</kbd>
+            <kbd class="rounded-xs border border-rule px-1 font-mono text-xs">↓</kbd> move between rows.
+            Rows tinted amber are waiting for your decision.</p>
+        </div>
+
+        <div id="panel-case" class="flex min-h-0 flex-1 flex-col" hidden>
+          <div id="panel-head" class="border-b border-rule px-4 py-3"></div>
+          <div id="thread" class="flex-1 space-y-4 overflow-y-auto bg-ground/60 px-4 py-4">
+            <div id="review"></div>
+            <div id="chat-log" class="space-y-4"></div>
+          </div>
+          <div class="border-t border-rule px-4 py-3">
+            <div id="suggestions" class="mb-2 flex flex-wrap gap-1.5"></div>
+            <form id="chat-form" class="flex gap-2">
+              <label class="sr-only" for="chat-input">Message the fraud agent</label>
+              <input id="chat-input" autocomplete="off" placeholder="Ask the fraud agent a follow-up question"
+                class="min-w-0 flex-1 rounded-sm border border-rule px-3 py-1.5 text-sm placeholder:text-slate-500 focus:border-accent focus:outline-none">
+              <button aria-label="Send" class="flex items-center gap-1.5 rounded-sm bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <i class="ph ph-paper-plane-right" aria-hidden="true"></i>Send</button>
+            </form>
+            <p id="panel-error" class="mt-2 text-xs text-red-700" hidden></p>
+          </div>
+        </div>
       </section>
-    </div>
-  </main>
+    </main>
+  </div>
 
   <script src="app.js"></script>
 </body>

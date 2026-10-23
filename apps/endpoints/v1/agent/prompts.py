@@ -6,11 +6,11 @@ REVIEW_SYSTEM = (
 )
 
 CHAT_SYSTEM = (
-    "You are a fraud review assistant helping an admin resolve a transaction on hold. "
-    "Answer in at most 5 short sentences. Base your answer on the transaction, the review "
-    "and the guideline excerpts. Name the guideline you follow. If the admin asks you to "
-    "act, say which button to press: Release, Request verification or Block. Never ask "
-    "for a card number, PIN or CVV."
+    "You are a fraud review assistant. An admin is asking about one card transaction. "
+    "Answer in at most 5 short sentences. Base your answer on the transaction, what the "
+    "fraud model decided and the guideline excerpts. Name the guideline you follow. If the "
+    "transaction is on hold and the admin asks you to act, say which button to press: "
+    "Release, Request verification or Block. Never ask for a card number, PIN or CVV."
 )
 
 
@@ -36,13 +36,22 @@ def review_messages(state):
     ]
 
 
+def model_decision(record):
+    if record["status"] == "approved":
+        return (
+            f"The fraud model scored it {record['probability']:.2f}, below the hold line of "
+            f"{record['threshold']:.2f}, so it was approved without a review."
+        )
+    review = record.get("review") or {}
+    return f"Why it was held: {review.get('explanation', 'not reviewed yet')}"
+
+
 def chat_messages(state, history_size=6):
     record = state["record"]
-    review = record.get("review") or {}
     context = (
         f"{CHAT_SYSTEM}\n\n"
         f"Transaction (status: {record['status']}):\n{record['text']}\n\n"
-        f"Why it was held: {review.get('explanation', 'not reviewed yet')}\n\n"
+        f"{model_decision(record)}\n\n"
         f"Guidelines:\n{guideline_text(state['guidelines'])}"
     )
     messages = [{"role": "system", "content": context}]

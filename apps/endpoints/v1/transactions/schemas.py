@@ -20,6 +20,11 @@ class DecisionIn(BaseModel):
     note: str = ""
 
 
+class AnswerIn(BaseModel):
+    action: Literal["release", "block", "request_verification", "dismiss"]
+    note: str = ""
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1)
 
@@ -32,6 +37,18 @@ class GuidelineOut(BaseModel):
     score: float
 
 
+class CardOption(BaseModel):
+    action: str
+    label: str
+    recommended: bool
+
+
+class Card(BaseModel):
+    question: str
+    options: list[CardOption]
+
+
 class ChatOut(BaseModel):
     reply: str
     guidelines: list[GuidelineOut]
+    card: Card | None = None

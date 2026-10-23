@@ -2,7 +2,13 @@ from fastapi import APIRouter, HTTPException
 
 from apps.core import state
 from apps.endpoints.v1.transactions import service
-from apps.endpoints.v1.transactions.schemas import ChatIn, ChatOut, DecisionIn, TransactionIn
+from apps.endpoints.v1.transactions.schemas import (
+    AnswerIn,
+    ChatIn,
+    ChatOut,
+    DecisionIn,
+    TransactionIn,
+)
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -42,6 +48,23 @@ async def decide(txn_id: str, decision: DecisionIn):
 @router.post("/{txn_id}/chat", response_model=ChatOut)
 async def chat(txn_id: str, body: ChatIn):
     record = find(txn_id)
-    if record["status"] == "approved":
-        raise HTTPException(status_code=409, detail="only held transactions have a review chat")
     return await service.chat(record, body.message)
+
+
+@router.post("/{txn_id}/chat/{index}/answer")
+async def answer_card(txn_id: str, index: int, body: AnswerIn):
+    record = find(txn_id)
+    if index < 0 or index >= len(record["chat"]) or "card" not in record["chat"][index]:
+        raise HTTPException(status_code=404, detail="no decision card at this position")
+
+    message = record["chat"][index]
+    if message["answer"] is not None:
+        raise HTTPException(status_code=409, detail="this card was already answered")
+
+    offered = [option["action"] for option in message["card"]["options"]]
+    if body.action not in offered:
+        raise HTTPException(status_code=422, detail=f"this card offers {offered}")
+    if body.action != "dismiss" and record["status"] not in service.OPEN_STATUSES:
+        raise HTTPException(status_code=409, detail=f"transaction is {record['status']}")
+
+    return await service.answer(record, index, body.action, body.note)

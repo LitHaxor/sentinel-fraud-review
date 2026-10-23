@@ -6,7 +6,7 @@ import pandas as pd
 
 from apps import configs
 from apps.core import model, state
-from apps.endpoints.v1.agent import graph
+from apps.endpoints.v1.agent import cards, graph
 from utils.features import FEATURE_COLUMNS, add_features
 from utils.text import transaction_text
 
@@ -17,6 +17,11 @@ DECISIONS = {
     "request_verification": "verification_requested",
 }
 OPEN_STATUSES = ["held", "verification_requested"]
+EVENTS = {
+    "release": "You released this transaction.",
+    "block": "You blocked the card.",
+    "request_verification": "You asked the customer to confirm this transaction.",
+}
 
 
 def card_features(txn):
@@ -88,8 +93,26 @@ async def process(txn):
 
 
 async def review(record):
-    record["review"] = await asyncio.to_thread(graph.review, record)
+    result = await asyncio.to_thread(graph.review, record)
+    card = result.pop("card")
+    record["review"] = result
     await state.broadcast("review", {"txn_id": record["txn_id"], "review": record["review"]})
+
+    # The review ends in the chat with a card asking the admin to approve the recommendation.
+    add_card(record, result["recommendation"], card)
+    await broadcast_chat(record)
+
+
+def add_card(record, text, card):
+    record["chat"].append({"role": "assistant", "content": text, "card": card, "answer": None})
+
+
+def add_event(record, text):
+    record["chat"].append({"role": "event", "content": text})
+
+
+async def broadcast_chat(record):
+    await state.broadcast("chat", {"txn_id": record["txn_id"], "chat": record["chat"]})
 
 
 def newest(limit):
@@ -98,20 +121,49 @@ def newest(limit):
     return records[:limit]
 
 
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def close_open_cards(record):
+    # A decision answers every card still waiting, so no old card can be pressed later.
+    for message in record["chat"]:
+        if "card" in message and message["answer"] is None:
+            message["answer"] = {"action": "superseded", "time": now()}
+
+
 async def decide(record, action, note):
     record["status"] = DECISIONS[action]
-    record["decision"] = {
-        "action": action,
-        "note": note,
-        "time": datetime.now(timezone.utc).isoformat(),
-    }
+    record["decision"] = {"action": action, "note": note, "time": now()}
+    close_open_cards(record)
+
+    event = EVENTS[action]
+    if note:
+        event = f"{event} Note: {note}"
+    add_event(record, event)
+    if action == "request_verification":
+        add_card(record, "I will wait for the customer's answer.", cards.verification_card())
+
     await state.broadcast("status", record)
+    await broadcast_chat(record)
+    return record
+
+
+async def answer(record, index, action, note):
+    record["chat"][index]["answer"] = {"action": action, "time": now()}
+    if action != "dismiss":
+        return await decide(record, action, note)
+    add_event(record, "You dismissed the suggestion.")
+    await broadcast_chat(record)
     return record
 
 
 async def chat(record, message):
     record["chat"].append({"role": "admin", "content": message})
-    answer = await asyncio.to_thread(graph.chat, record, message)
-    record["chat"].append({"role": "assistant", "content": answer["reply"]})
-    await state.broadcast("chat", {"txn_id": record["txn_id"], "chat": record["chat"]})
-    return answer
+    result = await asyncio.to_thread(graph.chat, record, message)
+    if result["card"] is None:
+        record["chat"].append({"role": "assistant", "content": result["reply"]})
+    else:
+        add_card(record, result["reply"], result["card"])
+    await broadcast_chat(record)
+    return result
