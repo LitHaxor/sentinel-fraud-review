@@ -1,6 +1,6 @@
-.PHONY: init venv datasets test golden format lint
+.PHONY: init venv datasets test golden format lint serve
 
-CODE = src tests notebooks
+CODE = src apps tests notebooks
 
 init: venv datasets
 
@@ -27,3 +27,6 @@ format:
 lint:
 	.venv/bin/black --check $(CODE)
 	.venv/bin/ruff check $(CODE)
+
+serve:
+	.venv/bin/uvicorn apps.main:app --port 8000
