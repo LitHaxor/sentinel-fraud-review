@@ -415,6 +415,7 @@ function openPanel(id, focusChat) {
 
   const record = transactions.get(id);
   renderCaseHead(record);
+  renderDecideBar(record);
   renderReview(record);
   renderChatLog(record);
   if (!isWide()) {
@@ -610,6 +611,41 @@ function renderSuggestions(record) {
   box.innerHTML = html;
 }
 
+// While a case is open there is always a place to decide, card or not.
+function renderDecideBar(record) {
+  const bar = document.getElementById("decide-bar");
+  if (!OPEN.includes(record.status)) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+  const labels = { release: "Release", request_verification: "Request verification", block: "Block card" };
+  let html = `<span class="mr-1 text-xs font-medium text-slate-600">Decide</span>`;
+  for (const action of ["release", "request_verification", "block"]) {
+    if (action === "request_verification" && record.status === "verification_requested") continue;
+    const look = ACTIONS[action];
+    html += `<button type="button" data-decide="${action}"
+      class="flex items-center gap-1.5 rounded-sm border border-rule bg-white px-2 py-0.5 text-xs font-medium ${look.outline} hover:border-slate-500">
+      <i class="ph ${look.icon}" aria-hidden="true"></i>${labels[action]}</button>`;
+  }
+  bar.innerHTML = html;
+  bar.hidden = false;
+}
+
+async function decide(action) {
+  showError("");
+  stickToBottom = true;
+  try {
+    const record = await call(`/transactions/${selectedId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ action, note: "" }),
+    });
+    applyRecord(record);
+  } catch (error) {
+    showError(`That did not go through: ${error.message}`);
+  }
+}
+
 function showError(message) {
   const error = document.getElementById("panel-error");
   if (!error) return;
@@ -708,6 +744,7 @@ function applyRecord(record) {
   updateFeed();
   if (record.txn_id === selectedId) {
     renderCaseHead(record);
+    renderDecideBar(record);
     renderChatLog(record);
   }
 }
@@ -870,6 +907,7 @@ panel.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.answer) answerCard(Number(button.dataset.answer), button.dataset.action);
+  if (button.dataset.decide) decide(button.dataset.decide);
   if (button.dataset.question) sendChat(button.dataset.question);
 });
 panel.addEventListener("submit", (event) => {
