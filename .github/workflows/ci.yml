@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv
+          uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -r requirements/dev.txt
+          uv pip install -e .
+      - name: Format and lint
+        run: make lint
+      - name: Tests
+        run: make test
+
+  golden-eval:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv
+          uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -r requirements/dev.txt
+          uv pip install -e .
+      - name: Cache the base model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('models/best.json') }}
+      - name: Score the golden holdout with the fine-tuned model
+        run: .venv/bin/pytest -m golden -s

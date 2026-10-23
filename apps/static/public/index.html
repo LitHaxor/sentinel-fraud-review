@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fraud review</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
+  <style>
+    @keyframes arrive { from { background-color: #fef3c7; } to { background-color: transparent; } }
+    .arrive { animation: arrive 1.6s ease-out; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-4 px-4 py-3">
+      <div class="mr-auto">
+        <h1 class="text-lg font-semibold tracking-tight">Fraud review</h1>
+        <p class="text-xs text-slate-500">Live card transactions. The model holds suspicious ones; you decide.</p>
+      </div>
+      <span id="model" class="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">model: …</span>
+      <span id="socket" class="flex items-center gap-1.5 text-xs text-slate-500">
+        <span class="h-2 w-2 rounded-full bg-slate-300"></span>connecting
+      </span>
+      <button id="stream-button" class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">Start stream</button>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1400px] px-4 py-4">
+    <section id="stats" class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"></section>
+
+    <div class="grid gap-4 lg:grid-cols-5">
+      <section class="rounded-lg border border-slate-200 bg-white lg:col-span-3">
+        <div class="flex items-center gap-2 border-b border-slate-200 px-4 py-2">
+          <h2 class="mr-auto text-sm font-semibold">Transactions</h2>
+          <div id="filters" class="flex gap-1 text-xs">
+            <button data-filter="all" class="rounded px-2 py-1">All</button>
+            <button data-filter="open" class="rounded px-2 py-1">Needs review</button>
+            <button data-filter="decided" class="rounded px-2 py-1">Decided</button>
+          </div>
+        </div>
+        <div class="max-h-[calc(100vh-260px)] overflow-y-auto">
+          <table class="w-full text-sm">
+            <thead class="sticky top-0 bg-slate-50 text-left text-xs text-slate-500">
+              <tr>
+                <th class="px-4 py-2 font-medium">Time</th>
+                <th class="px-2 py-2 font-medium">Card</th>
+                <th class="px-2 py-2 font-medium">Merchant</th>
+                <th class="px-2 py-2 text-right font-medium">Amount</th>
+                <th class="px-2 py-2 font-medium">Risk</th>
+                <th class="px-4 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p id="empty" class="px-4 py-10 text-center text-sm text-slate-400">Waiting for transactions…</p>
+        </div>
+      </section>
+
+      <section id="panel" class="rounded-lg border border-slate-200 bg-white lg:col-span-2">
+        <p class="px-4 py-10 text-center text-sm text-slate-400">Select a transaction to review it.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
