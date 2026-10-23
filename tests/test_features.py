@@ -6,21 +6,25 @@ from utils.features import add_features, category_fraud_rates
 
 
 def card_rows():
-    return pd.DataFrame({
-        "time": pd.to_datetime([
-            "2020-01-01 10:00",
-            "2020-01-01 10:30",
-            "2020-01-01 12:00",
-            "2020-02-15 23:30",
-            "2020-01-01 10:15",
-        ]),
-        "card_id": ["card_0001", "card_0001", "card_0001", "card_0001", "card_0002"],
-        "amount": [10.0, 20.0, 30.0, 300.0, 999.0],
-        "category": ["home", "home", "shopping_net", "shopping_net", "home"],
-        "city_pop": [1000, 1000, 1000, 1000, 100],
-        "age": [40, 40, 40, 40, 30],
-        "is_fraud": [0, 0, 0, 1, 0],
-    })
+    return pd.DataFrame(
+        {
+            "time": pd.to_datetime(
+                [
+                    "2020-01-01 10:00",
+                    "2020-01-01 10:30",
+                    "2020-01-01 12:00",
+                    "2020-02-15 23:30",
+                    "2020-01-01 10:15",
+                ]
+            ),
+            "card_id": ["card_0001", "card_0001", "card_0001", "card_0001", "card_0002"],
+            "amount": [10.0, 20.0, 30.0, 300.0, 999.0],
+            "category": ["home", "home", "shopping_net", "shopping_net", "home"],
+            "city_pop": [1000, 1000, 1000, 1000, 100],
+            "age": [40, 40, 40, 40, 30],
+            "is_fraud": [0, 0, 0, 1, 0],
+        }
+    )
 
 
 def card_one(df):

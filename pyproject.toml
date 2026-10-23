@@ -12,3 +12,20 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["golden: scores the golden dataset with the fine-tuned model (downloads the base model)"]
+addopts = "-m 'not golden'"
+
+[tool.black]
+line-length = 100
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+# black owns line length; long strings it cannot split are fine.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["utils", "apps"]

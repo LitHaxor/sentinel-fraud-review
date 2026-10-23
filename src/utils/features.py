@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 
 NIGHT_HOURS = [22, 23, 0, 1, 2, 3]
 

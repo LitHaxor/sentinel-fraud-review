@@ -1,4 +1,6 @@
-.PHONY: init venv datasets test
+.PHONY: init venv datasets test golden format lint
+
+CODE = src tests notebooks
 
 init: venv datasets
 
@@ -14,3 +16,14 @@ datasets/sparkov/fraudTrain.csv:
 
 test:
 	.venv/bin/pytest
+
+golden:
+	.venv/bin/pytest -m golden
+
+format:
+	.venv/bin/black $(CODE)
+	.venv/bin/ruff check --fix $(CODE)
+
+lint:
+	.venv/bin/black --check $(CODE)
+	.venv/bin/ruff check $(CODE)

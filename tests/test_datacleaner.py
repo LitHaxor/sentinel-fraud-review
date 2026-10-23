@@ -4,31 +4,35 @@ from utils.datacleaner import PERSONAL_COLUMNS, clean, load_raw, save
 
 
 def raw_rows():
-    return pd.DataFrame({
-        "trans_date_trans_time": pd.to_datetime(["2020-06-22 10:00", "2020-01-05 09:00", "2020-07-01 23:30"]),
-        "cc_num": [4444, 1111, 1111],
-        "merchant": ["fraud_Kub-Mann", "fraud_Rippin, Kub and Mann", "Lind-Buckridge"],
-        "category": ["misc_net", "grocery_pos", "travel"],
-        "amt": [4.97, 107.23, 900.0],
-        "first": ["Ann", "Bob", "Bob"],
-        "last": ["Lee", "Ray", "Ray"],
-        "gender": ["F", "M", "M"],
-        "street": ["1 A St", "2 B St", "2 B St"],
-        "city": ["Xville", "Yton", "Yton"],
-        "state": ["NC", "WA", "WA"],
-        "zip": [28654, 99160, 99160],
-        "lat": [36.0, 48.8, 48.8],
-        "long": [-81.1, -118.2, -118.2],
-        "city_pop": [3495, 149, 149],
-        "job": ["Chef", "Pilot", "Pilot"],
-        "dob": pd.to_datetime(["1990-01-01", "1980-03-01", "1980-03-01"]),
-        "trans_num": ["t1", "t2", "t3"],
-        "unix_time": [1, 2, 3],
-        "merch_lat": [36.1, 48.9, 49.0],
-        "merch_long": [-81.2, -118.3, -118.1],
-        "is_fraud": [0, 0, 1],
-        "file": ["test", "train", "test"],
-    })
+    return pd.DataFrame(
+        {
+            "trans_date_trans_time": pd.to_datetime(
+                ["2020-06-22 10:00", "2020-01-05 09:00", "2020-07-01 23:30"]
+            ),
+            "cc_num": [4444, 1111, 1111],
+            "merchant": ["fraud_Kub-Mann", "fraud_Rippin, Kub and Mann", "Lind-Buckridge"],
+            "category": ["misc_net", "grocery_pos", "travel"],
+            "amt": [4.97, 107.23, 900.0],
+            "first": ["Ann", "Bob", "Bob"],
+            "last": ["Lee", "Ray", "Ray"],
+            "gender": ["F", "M", "M"],
+            "street": ["1 A St", "2 B St", "2 B St"],
+            "city": ["Xville", "Yton", "Yton"],
+            "state": ["NC", "WA", "WA"],
+            "zip": [28654, 99160, 99160],
+            "lat": [36.0, 48.8, 48.8],
+            "long": [-81.1, -118.2, -118.2],
+            "city_pop": [3495, 149, 149],
+            "job": ["Chef", "Pilot", "Pilot"],
+            "dob": pd.to_datetime(["1990-01-01", "1980-03-01", "1980-03-01"]),
+            "trans_num": ["t1", "t2", "t3"],
+            "unix_time": [1, 2, 3],
+            "merch_lat": [36.1, 48.9, 49.0],
+            "merch_long": [-81.2, -118.3, -118.1],
+            "is_fraud": [0, 0, 1],
+            "file": ["test", "train", "test"],
+        }
+    )
 
 
 def test_rows_are_sorted_by_time():
