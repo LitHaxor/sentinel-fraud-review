@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from apps import configs
-from apps.core import model, state
+from apps.core import model, state, store
 from apps.endpoints.v1.agent import cards, graph
 from utils.features import FEATURE_COLUMNS, add_features
 from utils.text import transaction_text
@@ -36,6 +36,7 @@ def remember(txn):
     history = state.card_history.setdefault(txn["card_id"], [])
     history.append(txn)
     state.card_history[txn["card_id"]] = history[-HISTORY_PER_CARD:]
+    store.save_history(txn)
 
 
 def number(value):
@@ -85,6 +86,7 @@ async def process(txn):
     record = build_record(txn, row, text, probability)
     state.transactions[record["txn_id"]] = record
     keep_recent()
+    store.save_record(record)
     await state.broadcast("transaction", record)
 
     if record["status"] == "held":
@@ -100,6 +102,7 @@ async def review(record):
 
     # The review ends in the chat with a card asking the admin to approve the recommendation.
     add_card(record, result["recommendation"], card)
+    store.save_record(record)
     await broadcast_chat(record)
 
 
@@ -143,6 +146,7 @@ async def decide(record, action, note):
     add_event(record, event)
     if action == "request_verification":
         add_card(record, "I will wait for the customer's answer.", cards.verification_card())
+    store.save_record(record)
 
     await state.broadcast("status", record)
     await broadcast_chat(record)
@@ -154,6 +158,7 @@ async def answer(record, index, action, note):
     if action != "dismiss":
         return await decide(record, action, note)
     add_event(record, "You dismissed the suggestion.")
+    store.save_record(record)
     await broadcast_chat(record)
     return record
 
@@ -165,5 +170,6 @@ async def chat(record, message):
         record["chat"].append({"role": "assistant", "content": result["reply"]})
     else:
         add_card(record, result["reply"], result["card"])
+    store.save_record(record)
     await broadcast_chat(record)
     return result

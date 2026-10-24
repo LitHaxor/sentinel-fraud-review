@@ -20,7 +20,14 @@ def txn(**changes):
 
 def test_health(client):
     body = client.get("/api/v1/health").json()
-    assert body == {"status": "ok", "model": "test-model", "threshold": 0.5}
+    assert body == {
+        "status": "ok",
+        "model": "test-model",
+        "threshold": 0.5,
+        "store": "memory",
+        "stream_source": "local",
+        "model_source": "local",
+    }
 
 
 def test_small_transaction_is_approved_without_review(client):
