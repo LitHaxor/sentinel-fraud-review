@@ -96,6 +96,46 @@ make lint      # black --check and ruff
 
 CI (`.github/workflows/ci.yml`) runs two jobs on every push: lint and tests, then the golden gate on CPU, which downloads the base model.
 
+## AWS on LocalStack and OrbStack
+
+The same app can run as a container on OrbStack's Kubernetes, with S3, DynamoDB and Kinesis from [LocalStack](https://www.localstack.cloud/) instead of memory:
+- S3 holds the model files;
+- DynamoDB holds the transactions, decisions, chats and card history;
+- Kinesis carries the stream, keyed by card.
+
+One Pulumi program in `infra/` creates all of it. Its `aws` stack is the same code for real AWS, written and tested but not deployed.
+
+```
+OrbStack
+├── LocalStack container :4566          S3, DynamoDB, Kinesis   (make localstack-up)
+└── Kubernetes, context orbstack, namespace fraud
+    └── fraud-review pod  ── http://localhost:8080             (make image infra-up)
+```
+
+You need:
+- a free LocalStack account, with its auth token in `LOCALSTACK_AUTH_TOKEN` or in `.env` (gitignored);
+- OrbStack's Kubernetes turned on (`orb config set k8s.enable true`);
+- the base model in the Hugging Face cache (run `make serve` once).
+
+```bash
+make localstack-up      # start LocalStack (refuses without the token)
+make image              # build fraud-review:<git sha> on OrbStack's Docker
+make infra-up           # pulumi refresh + up on the local stack
+make k8s-status         # kubectl --context orbstack -n fraud get pods,svc
+make infra-down localstack-down
+```
+
+What to know:
+- **Guards.**
+  - Every `kubectl` and Pulumi run names the `orbstack` context. `infra/guards.py` refuses when that context or LocalStack is missing.
+  - The local stack uses LocalStack's fake keys, never an AWS profile.
+  - `make infra-aws-preview` refuses unless `AWS_PROFILE` is set, isn't `default`, and `CONFIRM_REAL_AWS=yes`.
+  - Pulumi's default providers are turned off, so nothing can fall back to another cluster or profile.
+- **State.** Pulumi keeps its state in `infra/.pulumi-state/` (gitignored), never in Pulumi Cloud.
+- **What survives.** The feed survives app and pod restarts, because it's in DynamoDB. It does not survive a LocalStack restart: the free plan keeps no state, so `make infra-up` recreates everything, including re-uploading the ~950 MB model.
+- **Speed.** The pod runs the model on CPU, without the Mac's GPU, so scoring and chat replies are slower than `make serve`.
+- **Real AWS.** The `aws` stack expects an existing EKS cluster. It adds an image registry, a least-privilege role for the pod, and a monthly budget alarm. Its load balancer is internal, because the app has no login.
+
 ## API
 
 | Method | Path | |

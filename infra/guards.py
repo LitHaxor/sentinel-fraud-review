@@ -1,0 +1,95 @@
+"""Checks that run before any kubectl, docker or Pulumi command in the Makefile.
+
+    python -m infra.guards token   LocalStack auth token is set (never printed)
+    python -m infra.guards local   kube context "orbstack" exists and LocalStack answers
+    python -m infra.guards aws     a named AWS profile (not "default") and CONFIRM_REAL_AWS=yes
+
+Each check stops with a one-line reason instead of letting a command reach the wrong
+cluster or account.
+"""
+
+import os
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+LOCALSTACK_HEALTH = "http://localhost:4566/_localstack/health"
+DOTENV = Path(__file__).resolve().parent.parent / ".env"
+
+
+def check_local(contexts, localstack_ok):
+    if "orbstack" not in contexts:
+        raise SystemExit(
+            "refusing: no kube context named orbstack. Turn on OrbStack's Kubernetes first."
+        )
+    if not localstack_ok:
+        raise SystemExit(
+            f"refusing: LocalStack does not answer at {LOCALSTACK_HEALTH}. Run make localstack-up."
+        )
+
+
+def check_aws(env):
+    profile = env.get("AWS_PROFILE", "")
+    if not profile:
+        raise SystemExit("refusing: set AWS_PROFILE to this project's personal profile.")
+    if profile == "default":
+        raise SystemExit("refusing: AWS_PROFILE=default is never used for this project.")
+    if env.get("CONFIRM_REAL_AWS") != "yes":
+        raise SystemExit("refusing: this touches real AWS. Set CONFIRM_REAL_AWS=yes to go ahead.")
+
+
+def token_in_dotenv(dotenv):
+    if not dotenv.exists():
+        return False
+    for line in dotenv.read_text().splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == "LOCALSTACK_AUTH_TOKEN" and value.strip():
+            return True
+    return False
+
+
+def check_token(env, dotenv):
+    if env.get("LOCALSTACK_AUTH_TOKEN"):
+        return
+    if token_in_dotenv(dotenv):
+        return
+    raise SystemExit(
+        "refusing: LOCALSTACK_AUTH_TOKEN is not set. Export it or put it in .env (never in git)."
+    )
+
+
+def kube_contexts():
+    # Reads the local kubeconfig only; it does not contact any cluster.
+    result = subprocess.run(
+        ["kubectl", "config", "get-contexts", "-o", "name"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.split()
+
+
+def localstack_answers():
+    try:
+        with urllib.request.urlopen(LOCALSTACK_HEALTH, timeout=3) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
+def main(argv):
+    check = argv[1] if len(argv) > 1 else ""
+    if check == "token":
+        check_token(os.environ, DOTENV)
+    elif check == "local":
+        check_local(kube_contexts(), localstack_answers())
+    elif check == "aws":
+        check_aws(os.environ)
+    else:
+        raise SystemExit("usage: python -m infra.guards token|local|aws")
+    print(f"guard {check}: ok")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
