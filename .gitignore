@@ -24,9 +24,10 @@ datasets/
 mlruns/
 mlartifacts/
 
-# Secrets
+# Secrets (.env.example is the committed template)
 .env
 .env.*
+!.env.example
 kaggle.json
 
 # Pulumi state (local file backend) and cluster credentials

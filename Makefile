@@ -3,6 +3,10 @@
 
 CODE = src apps tests notebooks infra
 
+# Local settings and secrets (gitignored); see .env.example.
+-include .env
+export LOCALSTACK_AUTH_TOKEN PULUMI_CONFIG_PASSPHRASE
+
 init: venv datasets
 
 venv:
@@ -47,7 +51,6 @@ PULUMI_ENV = PULUMI_SKIP_UPDATE_CHECK=true PULUMI_CONFIG_PASSPHRASE="$${PULUMI_C
 localstack-up:
 	.venv/bin/python -m infra.guards token
 	@if [ -n "$$($(DOCKER) ps -q -f name=fraud-localstack)" ]; then echo "LocalStack is already running"; else \
-		set -a; [ ! -f .env ] || . ./.env; set +a; \
 		$(DOCKER) run -d --name fraud-localstack -p 4566:4566 -e LOCALSTACK_AUTH_TOKEN $(LOCALSTACK_IMAGE); fi
 	@for i in $$(seq 1 60); do \
 		curl -sf http://localhost:4566/_localstack/health >/dev/null && echo "LocalStack is up" && exit 0; \

@@ -41,3 +41,24 @@ def test_dockerignore_excludes_data():
     ignored = (ROOT / ".dockerignore").read_text().split()
     for name in ["datasets", "notebooks", ".venv", "docs", "models"]:
         assert name in ignored
+
+
+def test_env_example_lists_settings_without_values():
+    example = (ROOT / ".env.example").read_text()
+    assert "LOCALSTACK_AUTH_TOKEN" in example
+    for line in example.splitlines():
+        line = line.strip()
+        if line.startswith("#") and "=" in line:
+            line = line.lstrip("# ")
+        if "=" in line and not line.startswith("#"):
+            name, value = line.split("=", 1)
+            assert value == "", f"{name} has a value in .env.example"
+
+
+def test_env_is_ignored_and_example_is_not():
+    import subprocess
+
+    ignored = subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=ROOT)
+    example = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=ROOT)
+    assert ignored.returncode == 0
+    assert example.returncode == 1
