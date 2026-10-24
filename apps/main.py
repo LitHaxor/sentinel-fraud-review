@@ -4,8 +4,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from apps import configs
-from apps.endpoints.base import router
 from apps.core import store
+from apps.endpoints.base import router
 from apps.endpoints.v1.stream import service as stream
 
 
