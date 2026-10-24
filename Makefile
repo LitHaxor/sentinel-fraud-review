@@ -1,7 +1,7 @@
 .PHONY: init venv datasets test golden format lint serve \
-	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs
+	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e
 
-CODE = src apps tests notebooks infra
+CODE = src apps tests notebooks infra e2e
 
 # Local settings and secrets (gitignored); see .env.example.
 -include .env
@@ -86,3 +86,10 @@ k8s-status:
 
 k8s-logs:
 	$(KUBE) -n fraud logs deploy/fraud-review --tail=100
+
+# End-to-end browser check against a running app (make serve, or the pod at :8080).
+URL ?= http://localhost:8000
+OUT ?= e2e/out
+PATIENCE ?= 90
+e2e:
+	.venv/bin/python e2e/browser_check.py --url $(URL) --out $(OUT) --patience $(PATIENCE)

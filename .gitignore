@@ -30,6 +30,9 @@ mlartifacts/
 !.env.example
 kaggle.json
 
+# Browser check screenshots
+e2e/out/
+
 # Pulumi state (local file backend) and cluster credentials
 infra/.pulumi-state/
 kubeconfig*
