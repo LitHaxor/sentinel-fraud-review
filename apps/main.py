@@ -4,14 +4,16 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from apps import configs
-from apps.core import store
+from apps.core import model, store
 from apps.endpoints.base import router
 from apps.endpoints.v1.stream import service as stream
 
 
 @asynccontextmanager
 async def lifespan(app):
-    # Fail at startup, with the table's name, rather than on the first transaction.
+    # Fail at startup, naming the missing bucket or table, rather than on the first transaction.
+    if configs.MODEL_SOURCE == "s3":
+        model.fetch_model_files()
     store.check_tables()
     store.load()
     if configs.STREAM_ON_START:
