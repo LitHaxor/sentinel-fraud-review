@@ -1,0 +1,17 @@
+.git
+.venv
+.superpowers
+datasets
+notebooks
+models
+docs
+evals
+e2e
+infra
+tests
+mlruns
+*.pdf
+.env
+.env.*
+kubeconfig*
+**/__pycache__
