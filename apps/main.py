@@ -16,10 +16,12 @@ async def lifespan(app):
         model.fetch_model_files()
     store.check_tables()
     store.load()
+    stream.start_consumer()
     if configs.STREAM_ON_START:
         stream.start()
     yield
     await stream.stop()
+    await stream.stop_consumer()
 
 
 app = FastAPI(title="Fraud review", lifespan=lifespan)

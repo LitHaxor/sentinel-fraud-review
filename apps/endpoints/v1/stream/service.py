@@ -2,7 +2,8 @@ import asyncio
 import logging
 
 from apps import configs
-from apps.core import state
+from apps.core import state, store
+from apps.endpoints.v1.stream import kinesis
 from apps.endpoints.v1.stream.generator import Generator
 from apps.endpoints.v1.transactions import service as transactions
 
@@ -14,13 +15,18 @@ _tasks = {}
 def load_history():
     for txn in generator.history():
         state.card_history.setdefault(txn["card_id"], []).append(txn)
+        store.save_history(txn)
 
 
 async def run():
     while status["running"]:
         txn = generator.next_transaction()
         try:
-            await transactions.process(txn)
+            if configs.STREAM_SOURCE == "kinesis":
+                # The consumer picks it up from Kinesis and scores it.
+                await asyncio.to_thread(kinesis.put, txn)
+            else:
+                await transactions.process(txn)
             status["generated"] += 1
         except Exception:
             logging.exception("could not process transaction %s", txn["txn_id"])
@@ -39,11 +45,24 @@ def start():
 
 async def stop():
     status["running"] = False
-    task = _tasks.pop("stream", None)
+    await cancel("stream")
+    return status
+
+
+def start_consumer():
+    if configs.STREAM_SOURCE == "kinesis" and "consumer" not in _tasks:
+        _tasks["consumer"] = asyncio.create_task(kinesis.run_consumer())
+
+
+async def stop_consumer():
+    await cancel("consumer")
+
+
+async def cancel(name):
+    task = _tasks.pop(name, None)
     if task is not None:
         task.cancel()
         try:
             await task
         except asyncio.CancelledError:
             pass
-    return status

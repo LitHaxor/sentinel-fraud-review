@@ -131,6 +131,18 @@ def test_app_persists_scoring_decisions_and_chat(dynamodb_store, client):
     assert [txn["txn_id"] for txn in state.card_history["card_0001"]] == ["t1"]
 
 
+def test_generated_past_history_is_persisted(dynamodb_store):
+    from apps.endpoints.v1.stream import service as stream_service
+
+    stream_service.load_history()
+    cards = list(state.card_history)
+    state.reset()
+
+    store.load()
+
+    assert sorted(state.card_history) == sorted(cards)
+
+
 def test_health_reports_modes(client):
     body = client.get("/api/v1/health").json()
     assert body["store"] == "memory"
