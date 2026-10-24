@@ -1,0 +1,13 @@
+# Real AWS. Not deployed yet: needs a personal account, region and budget first.
+# Set before use, outside git: FRAUD_IMAGE, FRAUD_BASE_MODEL_DIR, FRAUD_KUBECONFIG,
+# FRAUD_BUDGET_EMAIL, and the EKS cluster's OIDC provider below.
+config:
+  pulumi:disable-default-providers:
+    - "*"
+  fraud:target: aws
+  fraud:region: eu-west-1
+  fraud:budgetUsd: "20"
+  fraud:adapterDir: ../models/adapters/qwen2.5-0.5b
+  fraud:bestJson: ../models/best.json
+  fraud:oidcProviderArn: ""
+  fraud:oidcProviderUrl: ""

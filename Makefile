@@ -1,6 +1,6 @@
 .PHONY: init venv datasets test golden format lint serve
 
-CODE = src apps tests notebooks
+CODE = src apps tests notebooks infra
 
 init: venv datasets
 

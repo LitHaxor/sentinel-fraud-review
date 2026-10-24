@@ -16,6 +16,8 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["golden: scores the golden dataset with the fine-tuned model (downloads the base model)"]
 addopts = "-m 'not golden'"
+# pulumi-aws warns about its own deprecated classes when imported; not ours to fix.
+filterwarnings = ["ignore::DeprecationWarning:pulumi_aws.*"]
 
 [tool.black]
 line-length = 100

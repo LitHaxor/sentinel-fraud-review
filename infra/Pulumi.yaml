@@ -1,0 +1,9 @@
+name: fraud-review
+description: Fraud review app - AWS services (LocalStack or AWS) and its Kubernetes deployment
+runtime:
+  name: python
+  options:
+    toolchain: pip
+    virtualenv: ../.venv
+backend:
+  url: file://./.pulumi-state

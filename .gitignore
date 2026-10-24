@@ -29,6 +29,10 @@ mlartifacts/
 .env.*
 kaggle.json
 
+# Pulumi state (local file backend) and cluster credentials
+infra/.pulumi-state/
+kubeconfig*
+
 # Terraform
 .terraform/
 *.tfstate
