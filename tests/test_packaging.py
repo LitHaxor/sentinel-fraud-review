@@ -62,3 +62,21 @@ def test_env_is_ignored_and_example_is_not():
     example = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=ROOT)
     assert ignored.returncode == 0
     assert example.returncode == 1
+
+
+def test_localstack_container_is_removed_when_it_stops():
+    # After a reboot the stopped container would otherwise block `make localstack-up`.
+    makefile = (ROOT / "Makefile").read_text()
+    run_lines = [
+        line
+        for line in makefile.splitlines()
+        if " run " in line and "--name fraud-localstack" in line
+    ]
+    assert len(run_lines) == 1
+    assert "--rm" in run_lines[0]
+
+
+def test_pulumi_state_backend_is_pinned_to_the_local_folder():
+    # PULUMI_BACKEND_URL in the environment would otherwise override infra/Pulumi.yaml.
+    makefile = (ROOT / "Makefile").read_text()
+    assert "PULUMI_BACKEND_URL=file://./.pulumi-state" in makefile

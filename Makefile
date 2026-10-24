@@ -45,13 +45,13 @@ KUBE = kubectl --context orbstack
 TAG := $(shell git rev-parse --short HEAD)
 BASE_MODEL_DIR = $(shell .venv/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('Qwen/Qwen2.5-0.5B-Instruct', local_files_only=True))" 2>/dev/null)
 # State stays in infra/.pulumi-state (infra/Pulumi.yaml); nothing goes to Pulumi Cloud.
-PULUMI_ENV = PULUMI_SKIP_UPDATE_CHECK=true PULUMI_CONFIG_PASSPHRASE="$${PULUMI_CONFIG_PASSPHRASE-}" \
+PULUMI_ENV = PULUMI_BACKEND_URL=file://./.pulumi-state PULUMI_SKIP_UPDATE_CHECK=true PULUMI_CONFIG_PASSPHRASE="$${PULUMI_CONFIG_PASSPHRASE-}" \
 	FRAUD_IMAGE=fraud-review:$(TAG) FRAUD_BASE_MODEL_DIR=$(BASE_MODEL_DIR)
 
 localstack-up:
 	.venv/bin/python -m infra.guards token
 	@if [ -n "$$($(DOCKER) ps -q -f name=fraud-localstack)" ]; then echo "LocalStack is already running"; else \
-		$(DOCKER) run -d --name fraud-localstack -p 4566:4566 -e LOCALSTACK_AUTH_TOKEN $(LOCALSTACK_IMAGE); fi
+		$(DOCKER) run -d --rm --name fraud-localstack -p 4566:4566 -e LOCALSTACK_AUTH_TOKEN $(LOCALSTACK_IMAGE); fi
 	@for i in $$(seq 1 60); do \
 		curl -sf http://localhost:4566/_localstack/health >/dev/null && echo "LocalStack is up" && exit 0; \
 		sleep 2; done; echo "LocalStack did not start: see docker --context orbstack logs fraud-localstack"; exit 1

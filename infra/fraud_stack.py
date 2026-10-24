@@ -9,6 +9,7 @@ Only the providers and a few aws-only extras differ; every resource below is sha
 import json
 from pathlib import Path
 
+import guards
 import pulumi
 import pulumi_aws as aws
 import pulumi_kubernetes as k8s
@@ -20,6 +21,32 @@ TABLE_TRANSACTIONS = "fraud-transactions"
 TABLE_HISTORY = "fraud-history"
 TABLE_META = "fraud-meta"
 STREAM = "fraud-transactions"
+
+KEYS = [
+    "target",
+    "region",
+    "image",
+    "localstackUrl",
+    "podLocalstackUrl",
+    "adapterDir",
+    "baseModelDir",
+    "bestJson",
+    "kubeconfigPath",
+    "kubeContext",
+    "budgetUsd",
+    "budgetEmail",
+    "oidcProviderArn",
+    "oidcProviderUrl",
+]
+
+# Machine-specific or personal values come from the environment, so they never land in
+# the committed stack files.
+FROM_ENVIRONMENT = {
+    "image": "FRAUD_IMAGE",
+    "baseModelDir": "FRAUD_BASE_MODEL_DIR",
+    "kubeconfigPath": "FRAUD_KUBECONFIG",
+    "budgetEmail": "FRAUD_BUDGET_EMAIL",
+}
 
 REQUIRED = {
     "local": [
@@ -35,6 +62,8 @@ REQUIRED = {
         "region",
         "image",
         "kubeconfigPath",
+        "kubeContext",
+        "awsProfile",
         "budgetUsd",
         "budgetEmail",
         "oidcProviderArn",
@@ -44,6 +73,24 @@ REQUIRED = {
         "bestJson",
     ],
 }
+
+
+def settings(get, environ):
+    """The stack's settings: stack config first, then the environment for personal values.
+
+    The aws stack runs the same guards as the Makefile here, so a direct `pulumi up` cannot
+    skip them.
+    """
+    cfg = {}
+    for key in KEYS:
+        cfg[key] = get(key)
+    for key, variable in FROM_ENVIRONMENT.items():
+        if environ.get(variable):
+            cfg[key] = environ[variable]
+    if cfg.get("target") == "aws":
+        guards.check_aws(environ)
+        cfg["awsProfile"] = environ["AWS_PROFILE"]
+    return cfg
 
 
 def check_config(cfg):
@@ -72,8 +119,8 @@ def aws_provider(cfg):
                 aws.ProviderEndpointArgs(s3=url, dynamodb=url, kinesis=url, iam=url, sts=url)
             ],
         )
-    # Real AWS: credentials come from AWS_PROFILE, which the guards check before any run.
-    return aws.Provider("aws-real", region=cfg["region"])
+    # Real AWS: only the named profile, which the guards have checked (never "default").
+    return aws.Provider("aws-real", region=cfg["region"], profile=cfg["awsProfile"])
 
 
 def model_bucket(provider, cfg):
@@ -92,15 +139,17 @@ def model_bucket(provider, cfg):
         for path in sorted(Path(folder).iterdir()):
             if path.is_file():
                 files.append((f"{folder_key}/{path.name}", path))
+    uploads = []
     for key, path in files:
-        aws.s3.BucketObjectv2(
+        upload = aws.s3.BucketObjectv2(
             f"model-{key.replace('/', '-')}",
             bucket=bucket.bucket,
             key=key,
             source=pulumi.FileAsset(str(path)),
             opts=options,
         )
-    return bucket
+        uploads.append(upload)
+    return bucket, uploads
 
 
 def index(name, hash_key, range_key):
@@ -173,7 +222,7 @@ def k8s_provider(cfg):
     if cfg["target"] == "local":
         # Pinned: this provider only ever talks to OrbStack's cluster.
         return k8s.Provider("k8s-orbstack", context="orbstack")
-    return k8s.Provider("k8s-eks", kubeconfig=cfg["kubeconfigPath"])
+    return k8s.Provider("k8s-eks", kubeconfig=cfg["kubeconfigPath"], context=cfg["kubeContext"])
 
 
 def aws_extras(provider, cfg, bucket, tables_by_name, kinesis_stream):
@@ -264,7 +313,8 @@ def aws_extras(provider, cfg, bucket, tables_by_name, kinesis_stream):
     return role
 
 
-def app(provider, cfg, bucket, role=None):
+def app(provider, cfg, bucket, wait_for, role=None):
+    """wait_for: resources the pod needs in place before it starts (model files, tables, stream)."""
     options = pulumi.ResourceOptions(provider=provider)
     local = cfg["target"] == "local"
     namespace = k8s.core.v1.Namespace("namespace", metadata={"name": NAMESPACE}, opts=options)
@@ -284,7 +334,7 @@ def app(provider, cfg, bucket, role=None):
     }
     if local:
         settings["AWS_ENDPOINT_URL"] = cfg["podLocalstackUrl"]
-    k8s.core.v1.ConfigMap(
+    config_map = k8s.core.v1.ConfigMap(
         "config",
         metadata={"name": f"{APP}-config", "namespace": NAMESPACE},
         data=settings,
@@ -292,15 +342,17 @@ def app(provider, cfg, bucket, role=None):
     )
 
     env_from = [{"configMapRef": {"name": f"{APP}-config"}}]
+    needed = [namespace, config_map] + wait_for
     if local:
         # LocalStack's fake keys. On real AWS the pod gets a role instead (see aws_extras).
-        k8s.core.v1.Secret(
+        keys = k8s.core.v1.Secret(
             "aws-keys",
             metadata={"name": f"{APP}-aws", "namespace": NAMESPACE},
             string_data={"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test"},
             opts=in_namespace,
         )
         env_from.append({"secretRef": {"name": f"{APP}-aws"}})
+        needed.append(keys)
 
     pod_spec = {
         "containers": [
@@ -350,21 +402,26 @@ def app(provider, cfg, bucket, role=None):
             "selector": {"matchLabels": labels},
             "template": {"metadata": {"labels": labels}, "spec": pod_spec},
         },
-        opts=in_namespace,
+        # The pod starts only once the model files are uploaded and the tables and stream exist.
+        opts=pulumi.ResourceOptions(provider=provider, depends_on=needed),
     )
 
     annotations = {}
+    service_spec = {
+        "type": "LoadBalancer",
+        "selector": labels,
+        "ports": [{"port": PORT, "targetPort": PORT}],
+    }
     if not local:
-        # The app has no login, so on AWS it is reachable only inside the VPC.
+        # The app has no login, so on AWS it must be reachable only inside the VPC.
         annotations["service.beta.kubernetes.io/aws-load-balancer-scheme"] = "internal"
+        annotations["service.beta.kubernetes.io/aws-load-balancer-internal"] = "true"
+        # Fails closed: without the AWS Load Balancer Controller no load balancer is made.
+        service_spec["loadBalancerClass"] = "service.k8s.aws/nlb"
     return k8s.core.v1.Service(
         "service",
         metadata={"name": APP, "namespace": NAMESPACE, "annotations": annotations},
-        spec={
-            "type": "LoadBalancer",
-            "selector": labels,
-            "ports": [{"port": PORT, "targetPort": PORT}],
-        },
+        spec=service_spec,
         opts=in_namespace,
     )
 
@@ -372,15 +429,16 @@ def app(provider, cfg, bucket, role=None):
 def build(cfg):
     check_config(cfg)
     provider = aws_provider(cfg)
-    bucket = model_bucket(provider, cfg)
+    bucket, uploads = model_bucket(provider, cfg)
     tables_by_name = tables(provider)
     kinesis_stream = stream(provider)
+    wait_for = uploads + list(tables_by_name.values()) + [kinesis_stream]
 
     role = None
     if cfg["target"] == "aws":
         role = aws_extras(provider, cfg, bucket, tables_by_name, kinesis_stream)
 
-    service = app(k8s_provider(cfg), cfg, bucket, role)
+    service = app(k8s_provider(cfg), cfg, bucket, wait_for, role)
     if cfg["target"] == "local":
         url = pulumi.Output.from_input(f"http://localhost:{PORT}")
     else:

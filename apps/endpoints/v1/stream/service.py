@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime, timedelta
 
 from apps import configs
 from apps.core import state, store
@@ -16,6 +17,23 @@ def load_history():
     for txn in generator.history():
         state.card_history.setdefault(txn["card_id"], []).append(txn)
         store.save_history(txn)
+
+
+def resume_clock():
+    """After a restart, carry on from the newest stored time, so new charges come after old ones."""
+    newest = None
+    for record in state.transactions.values():
+        if newest is None or record["time"] > newest:
+            newest = record["time"]
+    for history in state.card_history.values():
+        for txn in history:
+            if newest is None or txn["time"] > newest:
+                newest = txn["time"]
+    if newest is None:
+        return
+    latest = datetime.fromisoformat(newest)
+    if latest >= generator.clock:
+        generator.clock = latest + timedelta(minutes=1)
 
 
 async def run():

@@ -19,7 +19,9 @@ def bucket(fake_aws, monkeypatch, tmp_path):  # noqa: F811
     s3.create_bucket(Bucket="fraud-models-test")
     s3.put_object(Bucket="fraud-models-test", Key="best.json", Body=json.dumps(BEST))
     s3.put_object(Bucket="fraud-models-test", Key="adapter/adapter_model.safetensors", Body=b"a")
+    s3.put_object(Bucket="fraud-models-test", Key="adapter/adapter_config.json", Body=b"{}")
     s3.put_object(Bucket="fraud-models-test", Key="base/config.json", Body=b"{}")
+    s3.put_object(Bucket="fraud-models-test", Key="base/model.safetensors", Body=b"w")
     model._loaded.clear()
     yield tmp_path / "models"
     model._loaded.clear()
@@ -67,4 +69,15 @@ def test_missing_bucket_is_named(fake_aws, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(configs, "MODEL_BUCKET", "no-such-bucket")
     monkeypatch.setattr(configs, "MODEL_CACHE_DIR", tmp_path)
     with pytest.raises(RuntimeError, match="missing S3 bucket: no-such-bucket"):
+        model.fetch_model_files()
+
+
+def test_missing_model_file_is_named(bucket):
+    # The base weights are still uploading (or the upload failed): refuse to start.
+    boto3.client("s3", region_name=REGION).delete_object(
+        Bucket="fraud-models-test", Key="base/model.safetensors"
+    )
+    with pytest.raises(
+        RuntimeError, match="missing model file in s3://fraud-models-test: base/model.safetensors"
+    ):
         model.fetch_model_files()

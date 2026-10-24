@@ -111,3 +111,17 @@ def test_kinesis_mode_producer_puts_instead_of_processing(stream, monkeypatch):
     consume(recorder)
     assert len(recorder.seen) == 1
     assert state.transactions == {}
+
+
+def test_bad_payloads_are_skipped_and_checkpointed(stream):
+    client = boto3.client("kinesis", region_name=REGION)
+    client.put_record(StreamName=configs.STREAM_NAME, Data=b"not json", PartitionKey="card_a")
+    client.put_record(StreamName=configs.STREAM_NAME, Data=b'{"x": 1}', PartitionKey="card_a")
+    kinesis.put(txn("good", "card_a"))
+    recorder = Recorder()
+
+    consume(recorder)
+    assert recorder.seen == ["good"]
+
+    again = Recorder()
+    assert consume(again) == 0

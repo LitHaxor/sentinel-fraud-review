@@ -31,6 +31,9 @@ LARGE_FRAUD = {
     "grocery_pos": (250, 350),
 }
 NIGHT_HOURS = [22, 23, 0, 1, 2, 3]
+# Card profiles (age, town size) come from a fixed seed, so a restarted app keeps them.
+# Everything else, transaction ids included, stays random per process.
+PROFILE_SEED = 9001
 
 
 class Generator:
@@ -47,13 +50,14 @@ class Generator:
         for category in CATEGORIES:
             self.merchants[category] = [self.faker.company() for _ in range(5)]
 
+        profiles = random.Random(PROFILE_SEED if seed is None else seed)
         self.customers = []
         for number in range(customers):
             self.customers.append(
                 {
                     "card_id": f"card_{9001 + number}",
-                    "age": self.random.randint(18, 85),
-                    "city_pop": int(self.random.lognormvariate(8, 1.8)) + 20,
+                    "age": profiles.randint(18, 85),
+                    "city_pop": int(profiles.lognormvariate(8, 1.8)) + 20,
                 }
             )
 

@@ -37,3 +37,29 @@ def test_clock_moves_forward():
     generator = Generator(seed=5, start=START)
     times = [generator.next_transaction()["time"] for _ in range(50)]
     assert times == sorted(times)
+
+
+def test_customer_profiles_are_the_same_in_every_process():
+    # A restart builds a new Generator; a card must keep its age and town size.
+    first = Generator()
+    second = Generator()
+    assert first.customers == second.customers
+    # Transaction ids must still differ between processes, or old ones would be overwritten.
+    assert first.next_transaction()["txn_id"] != second.next_transaction()["txn_id"]
+
+
+def test_clock_moves_past_stored_transactions():
+    from datetime import datetime
+
+    from apps.core import state
+    from apps.endpoints.v1.stream import service as stream_service
+
+    state.reset()
+    state.transactions["old"] = {"txn_id": "old", "time": "2099-01-01T00:00:00"}
+    state.card_history["card_9001"] = [{"txn_id": "h", "time": "2099-01-02T00:00:00"}]
+
+    stream_service.resume_clock()
+
+    assert stream_service.generator.clock > datetime(2099, 1, 2)
+    assert stream_service.generator.next_transaction()["time"] > "2099-01-02T00:00:00"
+    state.reset()

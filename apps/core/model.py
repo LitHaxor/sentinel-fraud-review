@@ -18,6 +18,17 @@ def settings():
     return json.loads(configs.MODEL_CONFIG.read_text())
 
 
+# The files the app cannot run without. A pod that starts while the upload is still going
+# must stop here instead of passing its health check with half a model.
+REQUIRED_FILES = [
+    "best.json",
+    "adapter/adapter_config.json",
+    "adapter/adapter_model.safetensors",
+    "base/config.json",
+    "base/model.safetensors",
+]
+
+
 def fetch_model_files():
     """Download best.json, adapter/ and base/ from the model bucket, once."""
     s3 = boto3.client("s3", region_name=configs.AWS_REGION)
@@ -36,6 +47,10 @@ def fetch_model_files():
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             s3.download_file(bucket, item["Key"], str(target))
+
+    for key in REQUIRED_FILES:
+        if not (folder / key).exists():
+            raise RuntimeError(f"missing model file in s3://{bucket}: {key}")
     return folder
 
 

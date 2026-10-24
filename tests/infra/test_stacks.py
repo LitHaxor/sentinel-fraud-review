@@ -95,6 +95,8 @@ def aws_cfg(tmp_path):
         "budgetEmail": "alerts@example.com",
         "oidcProviderArn": "arn:aws:iam::111111111111:oidc-provider/oidc.example/id/TEST",
         "oidcProviderUrl": "oidc.example/id/TEST",
+        "awsProfile": "fraud-personal",
+        "kubeContext": "fraud-eks",
     }
     cfg.update(model_files(tmp_path))
     return cfg
@@ -172,6 +174,15 @@ def test_aws_service_is_internal(aws_cfg):
     service = one(run(aws_cfg), "kubernetes:core/v1:Service")
     annotations = service.inputs["metadata"]["annotations"]
     assert annotations["service.beta.kubernetes.io/aws-load-balancer-scheme"] == "internal"
+    # Honoured by the in-tree cloud controller too, which ignores the scheme annotation.
+    assert annotations["service.beta.kubernetes.io/aws-load-balancer-internal"] == "true"
+    # Without the AWS Load Balancer Controller nothing is created, rather than a public ELB.
+    assert service.inputs["spec"]["loadBalancerClass"] == "service.k8s.aws/nlb"
+
+
+def test_local_service_has_no_load_balancer_class(local_cfg):
+    service = one(run(local_cfg), "kubernetes:core/v1:Service")
+    assert "loadBalancerClass" not in service.inputs["spec"]
 
 
 def test_aws_policy_is_limited_to_the_app_resources(aws_cfg):
@@ -185,3 +196,53 @@ def test_missing_aws_setting_is_named(aws_cfg):
     del aws_cfg["kubeconfigPath"]
     with pytest.raises(ValueError, match="kubeconfigPath"):
         run(aws_cfg)
+
+
+def test_deployment_waits_for_model_files_tables_stream_and_config(local_cfg, monkeypatch):
+    from infra import fraud_stack
+
+    captured = {}
+    real_deployment = fraud_stack.k8s.apps.v1.Deployment
+
+    def recording(name, opts=None, **kwargs):
+        captured["depends_on"] = list(opts.depends_on or [])
+        return real_deployment(name, opts=opts, **kwargs)
+
+    monkeypatch.setattr(fraud_stack.k8s.apps.v1, "Deployment", recording)
+    run(local_cfg)
+
+    kinds = [type(resource).__name__ for resource in captured["depends_on"]]
+    assert kinds.count("BucketObjectv2") == 3
+    assert kinds.count("Table") == 3
+    assert "Stream" in kinds
+    assert "ConfigMap" in kinds
+    assert "Secret" in kinds
+
+
+def test_aws_provider_names_the_profile(aws_cfg):
+    provider = one(run(aws_cfg), "pulumi:providers:aws")
+    assert provider.inputs["profile"] == "fraud-personal"
+
+
+def test_aws_k8s_provider_uses_the_named_context(aws_cfg):
+    provider = one(run(aws_cfg), "pulumi:providers:kubernetes")
+    assert provider.inputs["context"] == "fraud-eks"
+
+
+def test_settings_run_the_aws_guards(tmp_path):
+    from infra import fraud_stack
+
+    values = {"target": "aws", "region": "eu-west-1"}
+    with pytest.raises(SystemExit, match="AWS_PROFILE"):
+        fraud_stack.settings(values.get, {})
+
+
+def test_settings_take_personal_values_from_the_environment():
+    from infra import fraud_stack
+
+    values = {"target": "local", "image": "fraud-review:dev"}
+    cfg = fraud_stack.settings(
+        values.get, {"FRAUD_IMAGE": "fraud-review:abc1234", "FRAUD_BASE_MODEL_DIR": "/cache/base"}
+    )
+    assert cfg["image"] == "fraud-review:abc1234"
+    assert cfg["baseModelDir"] == "/cache/base"

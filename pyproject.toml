@@ -13,7 +13,7 @@ include = ["utils*", "apps*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "infra"]
 markers = ["golden: scores the golden dataset with the fine-tuned model (downloads the base model)"]
 addopts = "-m 'not golden'"
 # pulumi-aws warns about its own deprecated classes when imported; not ours to fix.

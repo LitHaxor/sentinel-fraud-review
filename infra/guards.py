@@ -29,12 +29,27 @@ def check_local(contexts, localstack_ok):
         )
 
 
+KEY_VARIABLES = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]
+DEFAULT_KUBECONFIG = Path.home() / ".kube" / "config"
+
+
 def check_aws(env):
     profile = env.get("AWS_PROFILE", "")
     if not profile:
         raise SystemExit("refusing: set AWS_PROFILE to this project's personal profile.")
     if profile == "default":
         raise SystemExit("refusing: AWS_PROFILE=default is never used for this project.")
+    for variable in KEY_VARIABLES:
+        # AWS SDKs prefer these over AWS_PROFILE, so they could point at another account.
+        if env.get(variable):
+            raise SystemExit(f"refusing: unset {variable}; credentials come only from AWS_PROFILE.")
+    kubeconfig = env.get("FRAUD_KUBECONFIG", "")
+    if not kubeconfig:
+        raise SystemExit("refusing: set FRAUD_KUBECONFIG to the EKS cluster's own kubeconfig file.")
+    if Path(kubeconfig).expanduser().resolve() == DEFAULT_KUBECONFIG.resolve():
+        raise SystemExit(
+            "refusing: ~/.kube/config holds other clusters; use a kubeconfig for this cluster only."
+        )
     if env.get("CONFIRM_REAL_AWS") != "yes":
         raise SystemExit("refusing: this touches real AWS. Set CONFIRM_REAL_AWS=yes to go ahead.")
 

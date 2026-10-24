@@ -16,6 +16,7 @@ async def lifespan(app):
         model.fetch_model_files()
     store.check_tables()
     store.load()
+    stream.resume_clock()
     stream.start_consumer()
     if configs.STREAM_ON_START:
         stream.start()

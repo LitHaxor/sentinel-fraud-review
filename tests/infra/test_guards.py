@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from infra import guards
@@ -5,7 +7,7 @@ from infra import guards
 
 def test_local_refuses_without_orbstack_context():
     with pytest.raises(SystemExit, match="orbstack"):
-        guards.check_local(["gke_prod", "munchies-production"], localstack_ok=True)
+        guards.check_local(["gke_prod", "eks_prod"], localstack_ok=True)
 
 
 def test_local_refuses_without_localstack():
@@ -15,6 +17,16 @@ def test_local_refuses_without_localstack():
 
 def test_local_accepts_orbstack_and_localstack():
     guards.check_local(["gke_prod", "orbstack"], localstack_ok=True)
+
+
+def safe_aws_env(tmp_path):
+    kubeconfig = tmp_path / "kubeconfig-eks"
+    kubeconfig.write_text("apiVersion: v1\n")
+    return {
+        "AWS_PROFILE": "fraud-personal",
+        "CONFIRM_REAL_AWS": "yes",
+        "FRAUD_KUBECONFIG": str(kubeconfig),
+    }
 
 
 def test_aws_refuses_missing_profile():
@@ -27,13 +39,38 @@ def test_aws_refuses_default_profile():
         guards.check_aws({"AWS_PROFILE": "default", "CONFIRM_REAL_AWS": "yes"})
 
 
-def test_aws_refuses_without_confirm():
+def test_aws_refuses_without_confirm(tmp_path):
+    env = safe_aws_env(tmp_path)
+    del env["CONFIRM_REAL_AWS"]
     with pytest.raises(SystemExit, match="CONFIRM_REAL_AWS"):
-        guards.check_aws({"AWS_PROFILE": "fraud-personal"})
+        guards.check_aws(env)
 
 
-def test_aws_accepts_named_profile_with_confirm():
-    guards.check_aws({"AWS_PROFILE": "fraud-personal", "CONFIRM_REAL_AWS": "yes"})
+def test_aws_accepts_named_profile_with_confirm_and_own_kubeconfig(tmp_path):
+    guards.check_aws(safe_aws_env(tmp_path))
+
+
+def test_aws_refuses_access_key_variables(tmp_path):
+    # AWS SDKs prefer these over AWS_PROFILE, so another account's keys could slip in.
+    env = safe_aws_env(tmp_path)
+    env["AWS_ACCESS_KEY_ID"] = "AKIA-something"
+    with pytest.raises(SystemExit, match="AWS_ACCESS_KEY_ID"):
+        guards.check_aws(env)
+
+
+def test_aws_refuses_missing_kubeconfig(tmp_path):
+    env = safe_aws_env(tmp_path)
+    del env["FRAUD_KUBECONFIG"]
+    with pytest.raises(SystemExit, match="FRAUD_KUBECONFIG"):
+        guards.check_aws(env)
+
+
+def test_aws_refuses_the_default_kubeconfig(tmp_path):
+    # ~/.kube/config holds other clusters, production among them.
+    env = safe_aws_env(tmp_path)
+    env["FRAUD_KUBECONFIG"] = str(Path.home() / ".kube" / "config")
+    with pytest.raises(SystemExit, match="kubeconfig"):
+        guards.check_aws(env)
 
 
 def test_token_required_and_never_echoed(tmp_path):

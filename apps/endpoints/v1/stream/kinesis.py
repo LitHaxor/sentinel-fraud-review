@@ -69,16 +69,17 @@ async def consume_once(handler):
         iterator = await asyncio.to_thread(shard_iterator, client, shard_id)
         response = await asyncio.to_thread(client.get_records, ShardIterator=iterator, Limit=100)
         for record in response["Records"]:
-            txn = json.loads(record["Data"])
-            # Kinesis can deliver a record twice; a transaction we already have is skipped.
-            if txn["txn_id"] not in state.transactions:
-                try:
+            # A record that cannot be read or processed is logged and passed over, so the
+            # stream never gets stuck on it.
+            try:
+                txn = json.loads(record["Data"])
+                txn_id = txn["txn_id"]
+                # Kinesis can deliver a record twice; a transaction we already have is skipped.
+                if txn_id not in state.transactions:
                     await handler(txn)
                     handled += 1
-                except Exception:
-                    # A record that cannot be processed is logged and passed over, so the
-                    # stream never gets stuck on it.
-                    logging.exception("could not process transaction %s", txn["txn_id"])
+            except Exception:
+                logging.exception("could not process Kinesis record %s", record["SequenceNumber"])
             await asyncio.to_thread(save_checkpoint, shard_id, record["SequenceNumber"])
     return handled
 
