@@ -18,6 +18,7 @@ Data: [Sparkov card transactions](https://www.kaggle.com/datasets/kartik2112/fra
 | [design/fine-tuning.md](design/fine-tuning.md) | how a 0.5B model was taught to flag fraud from text with LoRA, and how it compares with gradient boosting |
 | [design/agents.md](design/agents.md) | the review and chat agents (LangGraph), the guidelines search, and the decision cards that keep a person in charge |
 | [design/infrastructure.md](design/infrastructure.md) | the container, Pulumi, LocalStack and OrbStack setup, and the safety guards |
+| [report.pdf](report.pdf) | the whole project end to end, as one 20-page report |
 
 ## How it works
 

@@ -30,6 +30,9 @@ mlartifacts/
 !.env.example
 kaggle.json
 
+# LaTeX report sources and build files (report.pdf at the root is committed)
+report/
+
 # Browser check screenshots
 e2e/out/
 

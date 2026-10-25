@@ -1,5 +1,5 @@
 .PHONY: init venv datasets test golden format lint serve \
-	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e
+	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e report
 
 CODE = src apps tests notebooks infra e2e
 
@@ -93,3 +93,8 @@ OUT ?= e2e/out
 PATIENCE ?= 90
 e2e:
 	.venv/bin/python e2e/browser_check.py --url $(URL) --out $(OUT) --patience $(PATIENCE)
+
+# The end-to-end report: LaTeX sources in report/ (gitignored), the PDF at the root.
+report:
+	cd report && tectonic report.tex
+	cp report/report.pdf report.pdf
