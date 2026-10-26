@@ -1,4 +1,11 @@
-FROM python:3.12-slim
+# Two images from one file:
+#   app     the service; the model comes from S3 (Kubernetes) or a mounted folder
+#   bundle  the service with the fine-tuned model baked in; runs anywhere with no setup
+#
+#   docker build --target app -t fraud-review .
+#   python scripts/package_model.py build/model && docker build --target bundle -t fraud-review-bundle .
+
+FROM python:3.12-slim AS app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -25,3 +32,12 @@ USER app
 
 EXPOSE 8080
 CMD ["uvicorn", "apps.main:app", "--host", "0.0.0.0", "--port", "8080"]
+
+
+FROM app AS bundle
+
+# The fine-tuned model (best.json, LoRA adapter, Qwen2.5-0.5B base), laid out by
+# scripts/package_model.py. Nothing is downloaded at runtime.
+COPY --chown=app build/model /models
+ENV MODEL_SOURCE=dir \
+    HF_HUB_OFFLINE=1

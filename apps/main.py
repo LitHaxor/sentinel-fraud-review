@@ -14,6 +14,8 @@ async def lifespan(app):
     # Fail at startup, naming the missing bucket or table, rather than on the first transaction.
     if configs.MODEL_SOURCE == "s3":
         model.fetch_model_files()
+    if configs.MODEL_SOURCE == "dir":
+        model.check_model_files()
     store.check_tables()
     store.load()
     stream.resume_clock()

@@ -81,3 +81,43 @@ def test_missing_model_file_is_named(bucket):
         RuntimeError, match="missing model file in s3://fraud-models-test: base/model.safetensors"
     ):
         model.fetch_model_files()
+
+
+@pytest.fixture
+def baked_folder(monkeypatch, tmp_path):
+    # The bundle image: model files already in the folder, nothing to download.
+    folder = tmp_path / "models"
+    for key in model.REQUIRED_FILES:
+        path = folder / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        baked = dict(BEST, name="baked-model")
+        path.write_text(json.dumps(baked) if key == "best.json" else "x")
+    monkeypatch.setattr(configs, "MODEL_SOURCE", "dir")
+    monkeypatch.setattr(configs, "MODEL_CACHE_DIR", folder)
+    model._loaded.clear()
+    yield folder
+    model._loaded.clear()
+
+
+def test_dir_mode_reads_settings_from_the_folder(baked_folder):
+    assert model.settings()["name"] == "baked-model"
+
+
+def test_dir_mode_loads_the_model_from_the_folder(baked_folder, monkeypatch):
+    calls = []
+
+    def fake_load(base_model, adapter_dir=None, device=None):
+        calls.append((base_model, adapter_dir))
+        return "tokenizer", "model"
+
+    monkeypatch.setattr(model.llm, "load", fake_load)
+    model._load()
+    assert calls == [(str(baked_folder / "base"), baked_folder / "adapter")]
+
+
+def test_dir_mode_names_a_missing_file(baked_folder):
+    (baked_folder / "adapter" / "adapter_model.safetensors").unlink()
+    with pytest.raises(
+        RuntimeError, match="missing model file in .*adapter/adapter_model.safetensors"
+    ):
+        model.check_model_files()

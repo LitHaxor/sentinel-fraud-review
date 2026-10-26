@@ -126,10 +126,12 @@ The agent's notes are checked separately, for invented numbers and unsupported "
 
 ## The CI gate
 
-Every push runs two GitHub Actions jobs (`.github/workflows/ci.yml`):
+Every push runs the CI/CD workflow (`.github/workflows/ci.yml`). Two of its jobs guard the model:
 
-1. **lint-and-test:** black and ruff, then the unit, app and infrastructure tests. The app tests use a fake model, and AWS is faked with moto.
-2. **golden-eval:** downloads the base model, loads the committed adapter on CPU, scores the golden holdout, and fails unless AUC ≥ 0.93, recall ≥ 0.84 and precision ≥ 0.82 (`gate` in `models/best.json`, `tests/test_golden_eval.py`).
+1. **Tests and coverage:** the unit, app and infrastructure tests, with a coverage gate of 88%. The app tests use a fake model, and AWS is faked with moto.
+2. **Golden model gate:** downloads the base model, loads the committed adapter on CPU, scores the golden holdout, and fails unless AUC ≥ 0.93, recall ≥ 0.84 and precision ≥ 0.82 (`gate` in `models/best.json`, `tests/test_golden_eval.py`).
+
+After both pass, the Docker job packages the same adapter into the model bundle image and checks that it scores a transaction inside the container. A version tag publishes that image.
 
 The gate sits a little below the model's own scores, because CI runs on CPU in float32 rather than the Mac's GPU in bfloat16. The last run scored AUC 0.985, recall 0.947 and precision 0.928. Run it locally with `make golden`.
 

@@ -95,9 +95,18 @@ On startup the app downloads each file once. If a required file is missing, for 
 3. Move the stream's clock past the stored data.
 4. Start the Kinesis consumer, then the producer.
 
-## The container image
+## The container images
 
-`Dockerfile`:
+One `Dockerfile` builds two images:
+
+| Target | Image | Model | Use |
+|---|---|---|---|
+| `app` | `fraud-review` (about 2 GB) | none; downloaded from S3 at startup (`MODEL_SOURCE=s3`) | Kubernetes, with the model files in S3 |
+| `bundle` | `fraud-review-bundle` (about 3.9 GB) | baked into `/models` (`MODEL_SOURCE=dir`) | anywhere with Docker: `docker run -p 8080:8080 ...` |
+
+`scripts/package_model.py` lays out the bundle's model folder: `best.json`, the adapter, and the base model copied from the Hugging Face cache (symlinks followed). The bundle sets `HF_HUB_OFFLINE=1`, so it never contacts Hugging Face at runtime, and it refuses to start if a model file is missing. `scripts/docker_smoke.sh` starts an image and checks it answers; for the bundle it also scores a transaction with the real model. CI runs both smoke tests on every push.
+
+The `app` target:
 - `python:3.12-slim`, built for ARM64, which matches Apple Silicon now and Graviton nodes later.
 - CPU-only torch 2.16.0 from the PyTorch CPU index, then the runtime packages in `requirements/app.txt`. A test checks they use the same pins as `requirements/dev.txt`.
 - No Jupyter, Pulumi or test tools. No data, notebooks or models (`.dockerignore`); the model comes from S3.

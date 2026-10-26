@@ -12,8 +12,13 @@ _lock = threading.Lock()
 _loaded = {}
 
 
+def uses_model_folder():
+    # s3: downloaded into the folder at startup. dir: already in the folder (the bundle image).
+    return configs.MODEL_SOURCE in ["s3", "dir"]
+
+
 def settings():
-    if configs.MODEL_SOURCE == "s3":
+    if uses_model_folder():
         return json.loads((configs.MODEL_CACHE_DIR / "best.json").read_text())
     return json.loads(configs.MODEL_CONFIG.read_text())
 
@@ -54,10 +59,18 @@ def fetch_model_files():
     return folder
 
 
+def check_model_files():
+    """The bundle image: every required file must already be in the folder."""
+    folder = configs.MODEL_CACHE_DIR
+    for key in REQUIRED_FILES:
+        if not (folder / key).exists():
+            raise RuntimeError(f"missing model file in {folder}: {key}")
+
+
 def _load():
     if "model" not in _loaded:
         config = settings()
-        if configs.MODEL_SOURCE == "s3":
+        if uses_model_folder():
             base_model = str(configs.MODEL_CACHE_DIR / "base")
             adapter = configs.MODEL_CACHE_DIR / "adapter"
         else:

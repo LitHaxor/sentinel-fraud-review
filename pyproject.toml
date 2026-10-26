@@ -19,6 +19,10 @@ addopts = "-m 'not golden'"
 # pulumi-aws warns about its own deprecated classes when imported; not ours to fix.
 filterwarnings = ["ignore::DeprecationWarning:pulumi_aws.*"]
 
+[tool.coverage.run]
+# The Pulumi entry point only runs inside `pulumi up`; its logic lives in fraud_stack.py.
+omit = ["infra/__main__.py"]
+
 [tool.black]
 line-length = 100
 

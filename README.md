@@ -97,14 +97,31 @@ Dockerfile, requirements/    the container image; dev.txt and app.txt pins
 ## Development
 
 ```bash
-make test      # unit, app and infra tests (fake model, moto, Pulumi mocks)
-make golden    # the real model on the golden holdout, against the gate in models/best.json
-make e2e       # browser check against a running app (URL=..., PATIENCE=... for slower CPU)
-make format    # black and ruff --fix
-make lint      # black --check and ruff
+make test          # unit, app and infra tests with a coverage gate (88%)
+make golden        # the real model on the golden holdout, against the gate in models/best.json
+make e2e           # browser check against a running app (URL=..., PATIENCE=... for slower CPU)
+make format        # black and ruff --fix
+make lint          # black --check and ruff
+make image smoke   # build the app image and smoke-test it
+make bundle smoke-bundle   # the model packaged as a Docker image, smoke-tested by scoring a transaction
 ```
 
-CI (`.github/workflows/ci.yml`) runs two jobs on every push: lint and tests, then the golden gate on CPU.
+**CI/CD** (`.github/workflows/ci.yml`) runs on every push and pull request:
+
+| Job | What it checks |
+|---|---|
+| Format and lint | black, ruff, and the Dockerfile with hadolint |
+| Tests and coverage | unit, app and infra tests; fails below 88% coverage; keeps `coverage.xml` |
+| Golden model gate | the committed adapter on CPU must reach the gate in `models/best.json` |
+| Docker images | builds the app image and the model bundle (app plus fine-tuned model), and smoke-tests both; the bundle must score a transaction with the real model |
+
+A version tag (`git tag v1.0.0 && git push --tags`) also publishes `fraud-review` and `fraud-review-bundle` to GitHub Container Registry and creates a release with `report.pdf`. Dependabot opens weekly pull requests for pinned packages, actions and the base image.
+
+The model bundle runs anywhere with Docker and no other setup:
+
+```bash
+docker run -p 8080:8080 ghcr.io/<owner>/fraud-review-bundle:<version>   # http://localhost:8080
+```
 
 ## API
 

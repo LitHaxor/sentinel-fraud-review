@@ -1,7 +1,7 @@
 .PHONY: init venv datasets test golden format lint serve \
-	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e report
+	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e report model-files bundle smoke smoke-bundle
 
-CODE = src apps tests notebooks infra e2e
+CODE = src apps tests notebooks infra e2e scripts
 
 # Local settings and secrets (gitignored); see .env.example.
 -include .env
@@ -19,8 +19,10 @@ datasets: datasets/sparkov/fraudTrain.csv
 datasets/sparkov/fraudTrain.csv:
 	.venv/bin/kaggle datasets download kartik2112/fraud-detection -p datasets/sparkov --unzip
 
+# Unit, app and infra tests, with a coverage gate (88%; was 91% when the gate was added).
 test:
-	.venv/bin/pytest
+	.venv/bin/pytest --cov=apps --cov=utils --cov=infra --cov-report=term-missing:skip-covered \
+		--cov-report=xml:coverage.xml --cov-fail-under=88
 
 golden:
 	.venv/bin/pytest -m golden
@@ -60,7 +62,21 @@ localstack-down:
 	$(DOCKER) rm -f fraud-localstack
 
 image:
-	$(DOCKER) build --platform linux/arm64 -t fraud-review:$(TAG) .
+	$(DOCKER) build --platform linux/arm64 --target app -t fraud-review:$(TAG) .
+
+# The model packaged as a Docker image: the app with the fine-tuned model baked in.
+model-files:
+	.venv/bin/python scripts/package_model.py build/model
+
+bundle: model-files
+	$(DOCKER) build --platform linux/arm64 --target bundle -t fraud-review-bundle:$(TAG) .
+
+# Start an image, check that it answers (the bundle also scores a transaction), stop it.
+smoke:
+	DOCKER="$(DOCKER)" scripts/docker_smoke.sh app fraud-review:$(TAG)
+
+smoke-bundle:
+	DOCKER="$(DOCKER)" scripts/docker_smoke.sh bundle fraud-review-bundle:$(TAG)
 
 infra-up:
 	.venv/bin/python -m infra.guards local

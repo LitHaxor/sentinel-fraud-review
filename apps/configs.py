@@ -11,7 +11,8 @@ STREAM_INTERVAL_SECONDS = float(os.environ.get("STREAM_INTERVAL_SECONDS", "2"))
 MAX_TRANSACTIONS = 500
 
 # Where state, the stream and the model come from. The defaults keep everything local and
-# in memory; the Kubernetes deployment switches them to DynamoDB, Kinesis and S3.
+# in memory; the Kubernetes deployment switches them to DynamoDB, Kinesis and S3, and the
+# bundle image sets MODEL_SOURCE=dir (model files baked into MODEL_CACHE_DIR).
 STORE = os.environ.get("STORE", "memory")
 STREAM_SOURCE = os.environ.get("STREAM_SOURCE", "local")
 MODEL_SOURCE = os.environ.get("MODEL_SOURCE", "local")

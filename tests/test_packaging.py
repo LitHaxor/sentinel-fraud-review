@@ -80,3 +80,30 @@ def test_pulumi_state_backend_is_pinned_to_the_local_folder():
     # PULUMI_BACKEND_URL in the environment would otherwise override infra/Pulumi.yaml.
     makefile = (ROOT / "Makefile").read_text()
     assert "PULUMI_BACKEND_URL=file://./.pulumi-state" in makefile
+
+
+def test_dockerfile_has_an_app_and_a_bundle_target():
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert "AS app" in dockerfile
+    assert "FROM app AS bundle" in dockerfile
+    assert "COPY --chown=app build/model /models" in dockerfile
+    assert "MODEL_SOURCE=dir" in dockerfile
+    # The bundle never reaches out to Hugging Face at runtime.
+    assert "HF_HUB_OFFLINE=1" in dockerfile
+
+
+def test_ci_workflow_runs_every_stage():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    for job in ["lint:", "test:", "golden-eval:", "docker:"]:
+        assert job in workflow
+    assert "make lint" in workflow
+    assert "make test" in workflow
+    assert "hadolint" in workflow
+    assert "scripts/docker_smoke.sh" in workflow
+    # Images are published only from version tags.
+    assert "startsWith(github.ref, 'refs/tags/v')" in workflow
+
+
+def test_test_target_has_a_coverage_gate():
+    makefile = (ROOT / "Makefile").read_text()
+    assert "--cov-fail-under=" in makefile

@@ -1,11 +1,43 @@
-name: CI
+name: CI/CD
+
+# Every push and pull request: format and lint, tests with a coverage gate, the golden model
+# gate, then both Docker images built and smoke-tested. A version tag (v1.2.3) also publishes
+# the images to GitHub Container Registry and creates a release with report.pdf.
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TORCH_VERSION: "2.16.0"
+
 jobs:
-  lint-and-test:
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the formatters
+        run: |
+          uv venv
+          uv pip install "black[jupyter]==26.12.0" "ruff==0.17.8"
+      - name: black --check and ruff
+        run: make lint
+      - name: Dockerfile (hadolint)
+        run: docker run --rm -i hadolint/hadolint:v2.12.0 hadolint - < Dockerfile
+
+  test:
+    name: Tests and coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,16 +45,22 @@ jobs:
       - name: Install
         run: |
           uv venv
-          uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
           uv pip install -r requirements/dev.txt
           uv pip install -e .
-      - name: Format and lint
-        run: make lint
-      - name: Tests
+      - name: Unit, app and infra tests (coverage gate 88%)
         run: make test
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: ignore
 
   golden-eval:
-    needs: lint-and-test
+    name: Golden model gate
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +68,7 @@ jobs:
       - name: Install
         run: |
           uv venv
-          uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
           uv pip install -r requirements/dev.txt
           uv pip install -e .
       - name: Cache the base model
@@ -40,3 +78,72 @@ jobs:
           key: hf-${{ hashFiles('models/best.json') }}
       - name: Score the golden holdout with the fine-tuned model
         run: .venv/bin/pytest -m golden -s
+
+  docker:
+    name: Docker images (app and model bundle)
+    needs: [lint, golden-eval]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release, on version tags only
+      packages: write   # pushing to ghcr.io, on version tags only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: app
+          load: true
+          tags: fraud-review:ci
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+      - name: Smoke-test the app image
+        run: scripts/docker_smoke.sh app fraud-review:ci
+
+      - name: Cache the base model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('models/best.json') }}
+      - name: Package the model files
+        run: |
+          uv venv
+          uv pip install huggingface-hub==2.8.0
+          .venv/bin/python scripts/package_model.py build/model
+      - name: Build the model bundle image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: bundle
+          load: true
+          tags: fraud-review-bundle:ci
+          cache-from: type=gha,scope=app
+      - name: Smoke-test the bundle (scores a transaction with the real model)
+        run: scripts/docker_smoke.sh bundle fraud-review-bundle:ci
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the images
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          version="${GITHUB_REF_NAME#v}"
+          for image in fraud-review fraud-review-bundle; do
+            for tag in "$version" latest; do
+              docker tag "$image:ci" "ghcr.io/$owner/$image:$tag"
+              docker push "ghcr.io/$owner/$image:$tag"
+            done
+          done
+      - name: Create the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" report.pdf --generate-notes --title "$GITHUB_REF_NAME"
