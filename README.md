@@ -19,7 +19,7 @@ Data: [Sparkov card transactions](https://www.kaggle.com/datasets/kartik2112/fra
 | [design/agents.md](design/agents.md) | the review and chat agents (LangGraph), the guidelines search, and the decision cards that keep a person in charge |
 | [design/infrastructure.md](design/infrastructure.md) | the container images, Pulumi, LocalStack and OrbStack setup, and the safety guards |
 | [k8s/README.md](k8s/README.md) | the Kubernetes manifests, bringing the local fleet up, and the commands to explore it |
-| [report.pdf](report.pdf) | the whole project end to end, as one 20-page report |
+| [report.pdf](report.pdf) | the whole project end to end, as one 22-page report |
 
 ## How it works
 
