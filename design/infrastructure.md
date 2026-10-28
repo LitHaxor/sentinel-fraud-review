@@ -3,7 +3,7 @@
 **Goal:** one set of infrastructure code that runs the app on a laptop today and on real AWS later, by switching configuration rather than rewriting.
 
 **Status:**
-- **Built and tested:** the app changes, the container image, the Pulumi program for both stacks, the safety guards and the `make` targets. They are tested with moto (fake AWS) and Pulumi's mocks.
+- **Built and tested:** the app changes, the container images, the Pulumi program for both stacks, the Kubernetes manifests, the safety guards and the `make` targets. They are tested with moto (fake AWS), Pulumi's mocks, checks on the manifest YAML, and `kubeconform` schema validation.
 - **Not yet run:** the full deployment on LocalStack and OrbStack. It needs a LocalStack auth token.
 - **Not deployed on purpose:** the real-AWS stack.
 
@@ -12,21 +12,22 @@
 ```
 Your Mac
 ├── make serve ─────────────── the app in one process, state in memory (default)
-└── OrbStack
-    ├── LocalStack container :4566 ── S3, DynamoDB, Kinesis (an AWS emulator)
-    └── Kubernetes (context "orbstack"), namespace "fraud"
-        └── fraud-review pod ── http://localhost:8080
-              ├── model files from S3
-              ├── transactions, decisions, chats, card history in DynamoDB
-              └── the transaction stream through Kinesis
+└── OrbStack Kubernetes (context "orbstack")
+    ├── namespace localstack: LocalStack pod :4566 ── S3, DynamoDB, Kinesis (an AWS emulator)
+    └── namespace fraud: fraud-review pod ── http://localhost:8080
+          ├── model files from S3
+          ├── transactions, decisions, chats, card history in DynamoDB
+          └── the transaction stream through Kinesis
 ```
 
-One Pulumi program (`infra/`) creates the AWS resources and the Kubernetes objects. Its two stacks:
+Two tools, one job each:
+- **Pulumi** (`infra/`) creates the infrastructure: the bucket and model upload, the tables and the stream. On AWS it also creates the image registry, the pod's IAM role and a budget alarm.
+- **Plain Kubernetes manifests** (`k8s/`) run LocalStack and the app. [k8s/README.md](../k8s/README.md) lists every file and the commands to explore the running cluster.
 
-| Stack | AWS services | Kubernetes | Status |
+| Target | Infrastructure (Pulumi stack) | App (manifests) | Status |
 |---|---|---|---|
-| `local` | LocalStack, fake keys | OrbStack, context `orbstack` | ready to run once you have a LocalStack token |
-| `aws` | real AWS, your named profile | an existing EKS cluster | written and tested, not deployed |
+| local | `local`: LocalStack, fake keys | `k8s/local/` on OrbStack | ready to run once you have a LocalStack token |
+| AWS | `aws`: real AWS, your named profile | `k8s/aws/` on an existing EKS cluster | written and tested, not deployed |
 
 ## Why it looks like this
 
@@ -121,7 +122,7 @@ Files in `infra/`:
 |---|---|
 | `Pulumi.yaml` | Project. State backend `file://./.pulumi-state` (gitignored), never Pulumi Cloud. |
 | `Pulumi.local.yaml` / `Pulumi.aws.yaml` | Stack settings. Committed, with no secrets. |
-| `fraud_stack.py` | Every resource, in plain functions shared by both stacks. |
+| `fraud_stack.py` | Every AWS resource, in plain functions shared by both stacks. No Kubernetes objects. |
 | `__main__.py` | Reads the stack's settings and calls `build`. |
 | `guards.py` | The safety checks, run by the Makefile and by the `aws` stack itself. |
 
@@ -132,38 +133,50 @@ What `build` creates:
    - `aws`: region plus your named profile, nothing else.
 2. **The model bucket** and one upload per file. On `aws`, AWS adds a unique suffix to the name, because S3 names are global.
 3. **The three DynamoDB tables** (pay per request) and **the Kinesis stream** (one shard).
-4. **A Kubernetes provider.**
-   - `local`: context `orbstack`, written into the code.
-   - `aws`: your EKS cluster's own kubeconfig and context.
-5. **Kubernetes objects:**
-   - namespace `fraud`;
-   - a ConfigMap with the app settings, including the LocalStack address on `local`;
-   - on `local`, a Secret with the fake keys;
-   - a Deployment: one replica, probes on `/api/v1/health`, and an emptyDir for `/models`. It waits for the model uploads, tables, stream, config and keys before starting.
-   - a LoadBalancer Service on port 8080.
-6. **`aws` only:**
+4. **`aws` only:**
    - an ECR repository;
    - an IAM policy limited to the bucket, tables and stream;
-   - a role the pod assumes through the cluster's OIDC provider;
+   - a role that the app's service account (`fraud/fraud-review`) assumes through the cluster's OIDC provider;
    - a monthly budget alarm. Your handoff notes require one before the first deploy.
-   - The Service is internal: the app has no login, so it is reachable only inside the VPC. It also sets a load balancer class, so without AWS's load balancer controller nothing is created rather than a public load balancer.
 
-Pods reach LocalStack at `http://host.docker.internal:4566`; Pulumi on the Mac uses `http://localhost:4566`. Both come from stack settings.
+Its outputs are what the manifests need:
+- both stacks export `bucket`, `tables` and `stream`;
+- `aws` also exports `role_arn` and `repository_url`, which `make aws-manifests` writes into `k8s/aws/`.
+
+Pulumi on the Mac reaches LocalStack at `http://localhost:4566`, where OrbStack serves LocalStack's LoadBalancer service. The app inside the cluster reaches it at `http://localstack.localstack.svc.cluster.local:4566`.
 
 Values that are machine-specific or personal never go into committed stack files. They come from environment variables:
-- `FRAUD_IMAGE` and `FRAUD_BASE_MODEL_DIR` (set by `make infra-up`);
-- `FRAUD_KUBECONFIG` and `FRAUD_BUDGET_EMAIL` (real AWS only).
+- `FRAUD_BASE_MODEL_DIR` (set by `make infra-up`);
+- `FRAUD_BUDGET_EMAIL` (real AWS only).
+
+## The Kubernetes manifests
+
+Plain YAML in `k8s/`, applied with `kubectl --context orbstack apply -f`. One file per object, numbered in apply order. [k8s/README.md](../k8s/README.md) has the full list and the commands to explore them.
+
+| Object | Key settings |
+|---|---|
+| Namespace `fraud` | Pod Security `restricted`: non-root, no privilege escalation, no capabilities. |
+| ServiceAccount `fraud-review` | No API token mounted locally. On AWS it carries the IAM role ARN, so the pod gets AWS access without keys. |
+| ConfigMap `fraud-review-config` | `STORE=dynamodb`, `STREAM_SOURCE=kinesis`, `MODEL_SOURCE=s3`, and the table, stream and bucket names Pulumi creates. A test checks they match. |
+| Secret `fraud-review-aws` | Local only: LocalStack's fake keys. |
+| Deployment `fraud-review` | One replica. `Recreate` updates, so two stream consumers never overlap. A startup probe allows 15 minutes for the model download; then readiness and liveness probes, CPU and memory requests and limits, and the restricted security context. |
+| Service `fraud-review` | LoadBalancer on 8080, `http://localhost:8080` on OrbStack. On AWS it is internal, and its load balancer class fails closed. |
+| HorizontalPodAutoscaler | On CPU, capped at one replica: the stream consumer and the websocket broadcast run inside the pod, so a second replica would score every transaction twice. |
+| LocalStack (`k8s/local/localstack/`) | Its own namespace, pinned image, token from the Secret `localstack-auth` (created from `.env` by `make localstack-up`, never written into a file). |
+
+The local and AWS Deployments are kept identical apart from the image and the keys, and a test fails if they drift apart. On AWS, `scripts/render_k8s.py` fills the `${IMAGE}`, `${ROLE_ARN}`, `${MODEL_BUCKET}` and `${AWS_REGION}` placeholders from Pulumi's outputs into `build/k8s/aws/` (gitignored), so account-specific values never enter git.
 
 ## Safety guards
 
 | Risk | Guard |
 |---|---|
-| A command reaches the production cluster that is this Mac's default context | Every `kubectl` call names `--context orbstack`. The local Kubernetes provider has `context="orbstack"` in code. `guards.py` refuses when that context doesn't exist. |
+| A command reaches the production cluster that is this Mac's default context | Every `kubectl` call names `--context orbstack`, and `guards.py` refuses when that context doesn't exist. Pulumi has no Kubernetes provider at all. |
 | Something falls back to a default cluster or AWS profile | Pulumi's default providers are turned off in both stack files; every resource names its provider. |
 | The local stack touches a real AWS account | Fake keys, LocalStack endpoints, and no profile read. |
-| The `aws` stack runs by accident or with the wrong account | It needs `AWS_PROFILE` set and not `default`, no access-key variables (SDKs would prefer them over the profile), its own kubeconfig rather than `~/.kube/config`, and `CONFIRM_REAL_AWS=yes`. The stack runs this check itself, so a direct `pulumi up` can't skip it. |
+| The `aws` stack runs by accident or with the wrong account | It needs `AWS_PROFILE` set and not `default`, no access-key variables (SDKs would prefer them over the profile), and `CONFIRM_REAL_AWS=yes`. The stack runs this check itself, so a direct `pulumi up` can't skip it. |
+| The AWS manifests go to the wrong cluster | `make aws-app-up` also needs the EKS cluster's own kubeconfig (`FRAUD_KUBECONFIG`), and refuses `~/.kube/config`. |
 | Infrastructure state leaves the laptop | File backend in `Pulumi.yaml`, also pinned by the Makefile through `PULUMI_BACKEND_URL`. |
-| The LocalStack token leaks | It lives in `.env` (gitignored, owner-only) or your shell. It's never in the repo, the image or the stack settings. `.env.example` is the committed template, with no values. |
+| The LocalStack token leaks | It lives in `.env` (gitignored, owner-only) or your shell, and becomes the Kubernetes Secret `localstack-auth`. It's never in the repo, a manifest, the image or the stack settings. `.env.example` is the committed template, with no values. |
 | LocalStack wiped while Pulumi thinks everything exists | `make infra-up` runs `pulumi refresh` before `pulumi up`, and the app names any missing bucket, table or model file at startup. |
 
 ## Running it
@@ -174,13 +187,14 @@ You need:
 - the base model in the Hugging Face cache (run `make serve` once).
 
 ```bash
-make localstack-up      # start LocalStack (refuses without the token)
-make image              # build fraud-review:<git sha> on OrbStack's Docker
-make infra-up           # pulumi refresh + up on the local stack
-make k8s-status         # kubectl --context orbstack -n fraud get pods,svc
+make image              # build fraud-review:local on OrbStack's Docker
+make up                 # LocalStack pod, then Pulumi (refresh + up), then the app manifests
+make k8s-status         # pods and services in both namespaces
 make e2e URL=http://localhost:8080 PATIENCE=300   # browser check against the pod
-make infra-down localstack-down
+make down               # app, infrastructure, LocalStack
 ```
+
+To look around the running cluster (pods, logs, config, networking, the autoscaler, and what is inside LocalStack), use the commands in [k8s/README.md](../k8s/README.md#explore-it).
 
 What survives what:
 
@@ -196,7 +210,10 @@ What survives what:
 | DynamoDB write-through, restart reload, failed writes, startup checks | moto | `tests/apps/test_store.py` |
 | Kinesis ordering per card, checkpoint resume, records delivered twice, bad records | moto | `tests/apps/test_kinesis.py` |
 | Model download from S3, missing bucket or file | moto | `tests/apps/test_model_source.py` |
-| Both Pulumi stacks: providers, resources, table keys, pod settings, dependencies, internal Service | Pulumi mocks, no cloud | `tests/infra/test_stacks.py` |
+| Both Pulumi stacks: providers, resources, table keys, IAM trust and policy, exports, no Kubernetes objects | Pulumi mocks, no cloud | `tests/infra/test_stacks.py` |
+| The manifests: objects, namespaces, probes, resources, security context, config matching Pulumi's names, no secret values, local and AWS kept in step | YAML checks | `tests/test_k8s_manifests.py` |
+| Filling the AWS manifests from Pulumi's outputs | unit tests | `tests/test_render_k8s.py` |
+| Every manifest against the Kubernetes 1.31 schemas | `kubeconform -strict` (CI) | `.github/workflows/ci.yml` |
 | Guards: contexts, profiles, access keys, kubeconfig, token | unit tests | `tests/infra/test_guards.py` |
 | Image and requirements, `.env` handling, Makefile guards | file checks | `tests/test_packaging.py` |
 | The whole UI with real clicks and typing | headless Chrome | `e2e/browser_check.py` (`make e2e`) |
@@ -210,11 +227,11 @@ The real deployment on LocalStack and OrbStack is a separate scripted run, with 
 ## Known limits and next steps
 
 - **The end-to-end run on LocalStack and OrbStack is pending.** It needs your LocalStack token and Kubernetes turned on.
-- **One replica.** The websocket broadcast is in-process, so more replicas would need a shared message channel.
+- **One replica.** The stream consumer and the websocket broadcast run in the pod, so the HPA is capped at one. Raising it needs the consumer as its own single-replica Deployment and a shared channel for live events.
 - **The `aws` stack needs an existing EKS cluster.** Creating one with `pulumi-eks` is a follow-up.
 - **Smaller deferred items:**
   - a startup check for the Kinesis stream;
   - backoff and longer-lived shard iterators in the consumer;
-  - a `Recreate` update strategy, so two consumers never overlap;
   - image tags that change with uncommitted edits;
-  - binding LocalStack to localhost only.
+  - pushing the app image to ECR as part of `make aws-app-up`;
+  - NetworkPolicies limiting which pods may reach LocalStack and the app.

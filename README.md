@@ -17,7 +17,8 @@ Data: [Sparkov card transactions](https://www.kaggle.com/datasets/kartik2112/fra
 | [design/models-and-benchmarks.md](design/models-and-benchmarks.md) | the data, the features, how models are compared, the results, the live hold line and the CI gate |
 | [design/fine-tuning.md](design/fine-tuning.md) | how a 0.5B model was taught to flag fraud from text with LoRA, and how it compares with gradient boosting |
 | [design/agents.md](design/agents.md) | the review and chat agents (LangGraph), the guidelines search, and the decision cards that keep a person in charge |
-| [design/infrastructure.md](design/infrastructure.md) | the container, Pulumi, LocalStack and OrbStack setup, and the safety guards |
+| [design/infrastructure.md](design/infrastructure.md) | the container images, Pulumi, LocalStack and OrbStack setup, and the safety guards |
+| [k8s/README.md](k8s/README.md) | the Kubernetes manifests, bringing the local fleet up, and the commands to explore it |
 | [report.pdf](report.pdf) | the whole project end to end, as one 20-page report |
 
 ## How it works
@@ -62,10 +63,12 @@ make serve    # http://localhost:8000
 - **State is in memory,** so a restart starts from an empty screen.
 - **Settings go in `.env`** (copy `.env.example`), or you can export them in your shell.
 
-To run it on Kubernetes with AWS services instead, see [design/infrastructure.md](design/infrastructure.md#running-it):
+To run it on Kubernetes with AWS services instead, see [k8s/README.md](k8s/README.md):
 
 ```bash
-make localstack-up image infra-up     # LocalStack + OrbStack; app at http://localhost:8080
+make image up     # LocalStack pod -> Pulumi creates S3, DynamoDB, Kinesis -> the app; http://localhost:8080
+make k8s-status   # what is running; k8s/README.md lists commands to explore pods, logs, config and LocalStack
+make down
 ```
 
 ## Repository map
@@ -87,7 +90,9 @@ models/best.json             the chosen model, its thresholds and its CI gate
 models/adapters/qwen2.5-0.5b the LoRA adapter the app uses (8.3 MB)
 evals/golden/                golden dataset: 250 fraud and 250 legit test transactions, split by card
 evals/results/               notebook 3 results
-infra/                       Pulumi program (local and aws stacks) and safety guards
+infra/                       Pulumi program: the AWS infrastructure (local and aws stacks), and safety guards
+k8s/                         plain Kubernetes manifests: local/ (app + LocalStack), aws/ (EKS); README to explore them
+scripts/                     package_model.py (bundle image), docker_smoke.sh, render_k8s.py (aws manifests)
 e2e/                         browser check with real clicks and typing (make e2e)
 tests/                       unit, app (fake model), AWS (moto), infra (Pulumi mocks), golden
 design/                      how each part was designed (start here)

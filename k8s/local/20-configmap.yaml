@@ -1,0 +1,23 @@
+# App settings for the local fleet: state in DynamoDB, the stream through Kinesis, the
+# model from S3, all served by LocalStack inside the cluster. Names match infra/fraud_stack.py.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-review-config
+  namespace: fraud
+  labels:
+    app.kubernetes.io/name: fraud-review
+data:
+  STORE: dynamodb
+  STREAM_SOURCE: kinesis
+  MODEL_SOURCE: s3
+  AWS_REGION: us-east-1
+  AWS_ENDPOINT_URL: http://localstack.localstack.svc.cluster.local:4566
+  MODEL_BUCKET: fraud-models-local
+  MODEL_CACHE_DIR: /models
+  TABLE_TRANSACTIONS: fraud-transactions
+  TABLE_HISTORY: fraud-history
+  TABLE_META: fraud-meta
+  STREAM_NAME: fraud-transactions
+  STREAM_ON_START: "true"
+  STREAM_INTERVAL_SECONDS: "2"

@@ -1,0 +1,17 @@
+# Inside the cluster: http://localstack.localstack.svc.cluster.local:4566 (used by the app).
+# From the Mac: http://localhost:4566 (used by Pulumi), served by OrbStack.
+apiVersion: v1
+kind: Service
+metadata:
+  name: localstack
+  namespace: localstack
+  labels:
+    app.kubernetes.io/name: localstack
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: localstack
+  ports:
+    - name: edge
+      port: 4566
+      targetPort: 4566

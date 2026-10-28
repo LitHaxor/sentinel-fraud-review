@@ -1,0 +1,26 @@
+# Scales on CPU, but capped at one replica for now: the Kinesis consumer and the websocket
+# broadcast run inside the pod, so a second replica would score every transaction twice
+# and its viewers would miss live events. Raise maxReplicas once the consumer runs as its
+# own single Deployment and live events go through a shared channel.
+# Needs metrics-server in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fraud-review
+  namespace: fraud
+  labels:
+    app.kubernetes.io/name: fraud-review
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fraud-review
+  minReplicas: 1
+  maxReplicas: 1
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 80

@@ -1,0 +1,82 @@
+# The fraud review app on EKS. Kept identical to k8s/local/30-deployment.yaml apart from the
+# image (from ECR, filled in by make aws-manifests) and the keys (an IAM role instead).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-review
+  namespace: fraud
+  labels:
+    app.kubernetes.io/name: fraud-review
+spec:
+  replicas: 1
+  strategy:
+    # Never two stream consumers at once, not even during an update.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fraud-review
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fraud-review
+    spec:
+      serviceAccountName: fraud-review
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fraud-review
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: fraud-review-config
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          # Startup downloads ~1 GB of model files from S3: allow up to 15 minutes.
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: "1"
+              memory: 3Gi
+            limits:
+              memory: 6Gi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: models
+          emptyDir:
+            sizeLimit: 4Gi

@@ -1,0 +1,22 @@
+# Internal only: the app has no login, so it must not be reachable from the internet.
+# loadBalancerClass makes it fail closed: without the AWS Load Balancer Controller no
+# load balancer is created at all, rather than a public one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-review
+  namespace: fraud
+  labels:
+    app.kubernetes.io/name: fraud-review
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal
+    service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+spec:
+  type: LoadBalancer
+  loadBalancerClass: service.k8s.aws/nlb
+  selector:
+    app.kubernetes.io/name: fraud-review
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

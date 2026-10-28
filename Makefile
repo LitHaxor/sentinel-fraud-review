@@ -1,5 +1,5 @@
 .PHONY: init venv datasets test golden format lint serve \
-	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e report model-files bundle smoke smoke-bundle
+	localstack-up localstack-down image infra-up infra-down infra-aws-preview k8s-status k8s-logs e2e report model-files bundle smoke smoke-bundle up down app-up app-down aws-manifests aws-app-up
 
 CODE = src apps tests notebooks infra e2e scripts
 
@@ -38,31 +38,23 @@ lint:
 serve:
 	.venv/bin/uvicorn apps.main:app --port 8000
 
-# ---------- AWS on LocalStack + OrbStack (see README) ----------
-# Every command names the orbstack context; the guards refuse anything else.
+# ---------- AWS on LocalStack + OrbStack (see design/infrastructure.md) ----------
+# Pulumi sets up the infrastructure (infra/). LocalStack and the app run from the plain
+# Kubernetes manifests in k8s/. Every kubectl command names the orbstack context, and the
+# guards refuse anything else.
 
-LOCALSTACK_IMAGE = localstack/localstack:2026.11.3
 DOCKER = docker --context orbstack
 KUBE = kubectl --context orbstack
 TAG := $(shell git rev-parse --short HEAD)
+AWS_REGION_REAL ?= eu-west-1
 BASE_MODEL_DIR = $(shell .venv/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('Qwen/Qwen2.5-0.5B-Instruct', local_files_only=True))" 2>/dev/null)
 # State stays in infra/.pulumi-state (infra/Pulumi.yaml); nothing goes to Pulumi Cloud.
 PULUMI_ENV = PULUMI_BACKEND_URL=file://./.pulumi-state PULUMI_SKIP_UPDATE_CHECK=true PULUMI_CONFIG_PASSPHRASE="$${PULUMI_CONFIG_PASSPHRASE-}" \
-	FRAUD_IMAGE=fraud-review:$(TAG) FRAUD_BASE_MODEL_DIR=$(BASE_MODEL_DIR)
+	FRAUD_BASE_MODEL_DIR=$(BASE_MODEL_DIR)
 
-localstack-up:
-	.venv/bin/python -m infra.guards token
-	@if [ -n "$$($(DOCKER) ps -q -f name=fraud-localstack)" ]; then echo "LocalStack is already running"; else \
-		$(DOCKER) run -d --rm --name fraud-localstack -p 4566:4566 -e LOCALSTACK_AUTH_TOKEN $(LOCALSTACK_IMAGE); fi
-	@for i in $$(seq 1 60); do \
-		curl -sf http://localhost:4566/_localstack/health >/dev/null && echo "LocalStack is up" && exit 0; \
-		sleep 2; done; echo "LocalStack did not start: see docker --context orbstack logs fraud-localstack"; exit 1
-
-localstack-down:
-	$(DOCKER) rm -f fraud-localstack
-
+# The app image; also tagged :local, which k8s/local/30-deployment.yaml runs.
 image:
-	$(DOCKER) build --platform linux/arm64 --target app -t fraud-review:$(TAG) .
+	$(DOCKER) build --platform linux/arm64 --target app -t fraud-review:$(TAG) -t fraud-review:local .
 
 # The model packaged as a Docker image: the app with the fine-tuned model baked in.
 model-files:
@@ -78,30 +70,76 @@ smoke:
 smoke-bundle:
 	DOCKER="$(DOCKER)" scripts/docker_smoke.sh bundle fraud-review-bundle:$(TAG)
 
+# The whole local fleet, in order: LocalStack, then the infrastructure, then the app.
+up: localstack-up infra-up app-up
+down: app-down infra-down localstack-down
+
+# 1. LocalStack as a pod (k8s/local/localstack/). Its token becomes a Secret, read from .env.
+localstack-up:
+	.venv/bin/python -m infra.guards token
+	.venv/bin/python -m infra.guards context
+	$(KUBE) apply -f k8s/local/localstack/00-namespace.yaml
+	@$(KUBE) -n localstack create secret generic localstack-auth \
+		--from-literal=LOCALSTACK_AUTH_TOKEN="$$LOCALSTACK_AUTH_TOKEN" --dry-run=client -o yaml | $(KUBE) apply -f -
+	$(KUBE) apply -f k8s/local/localstack/
+	$(KUBE) -n localstack rollout status deploy/localstack --timeout=300s
+	@for i in $$(seq 1 60); do \
+		curl -sf http://localhost:4566/_localstack/health >/dev/null && echo "LocalStack is up on localhost:4566" && exit 0; \
+		sleep 2; done; echo "LocalStack is not reachable on localhost:4566"; exit 1
+
+# 2. The infrastructure in LocalStack: S3 and the model upload, DynamoDB, Kinesis (Pulumi).
 infra-up:
 	.venv/bin/python -m infra.guards local
-	@$(DOCKER) image inspect fraud-review:$(TAG) >/dev/null 2>&1 || (echo "no image fraud-review:$(TAG): run make image"; exit 1)
 	@test -n "$(BASE_MODEL_DIR)" || (echo "the base model is not in the Hugging Face cache: run make serve once"; exit 1)
 	mkdir -p infra/.pulumi-state
 	cd infra && $(PULUMI_ENV) pulumi stack select local --create
 	cd infra && $(PULUMI_ENV) pulumi refresh --yes --stack local
 	cd infra && $(PULUMI_ENV) pulumi up --yes --stack local
 
+# 3. The app (k8s/local/), running the latest `make image` build.
+app-up:
+	.venv/bin/python -m infra.guards local
+	@$(DOCKER) image inspect fraud-review:local >/dev/null 2>&1 || (echo "no image fraud-review:local: run make image"; exit 1)
+	$(KUBE) apply -f k8s/local/
+	$(KUBE) -n fraud rollout restart deploy/fraud-review
+	$(KUBE) -n fraud rollout status deploy/fraud-review --timeout=900s
+
+app-down:
+	.venv/bin/python -m infra.guards context
+	$(KUBE) delete -f k8s/local/ --ignore-not-found
+
 infra-down:
 	.venv/bin/python -m infra.guards local
 	cd infra && $(PULUMI_ENV) pulumi destroy --yes --stack local
 
+localstack-down:
+	.venv/bin/python -m infra.guards context
+	$(KUBE) delete -f k8s/local/localstack/ --ignore-not-found
+
+k8s-status:
+	$(KUBE) -n localstack get pods,svc
+	$(KUBE) -n fraud get pods,svc,hpa
+
+k8s-logs:
+	$(KUBE) -n fraud logs deploy/fraud-review --tail=100
+
+# Real AWS (not deployed yet): preview the infrastructure, then fill k8s/aws/ from its
+# outputs into build/k8s/aws (gitignored) and apply that with the cluster's own kubeconfig.
 infra-aws-preview:
 	.venv/bin/python -m infra.guards aws
 	mkdir -p infra/.pulumi-state
 	cd infra && $(PULUMI_ENV) pulumi stack select aws --create
 	cd infra && $(PULUMI_ENV) pulumi preview --stack aws
 
-k8s-status:
-	$(KUBE) -n fraud get pods,svc
+aws-manifests:
+	.venv/bin/python -m infra.guards aws
+	mkdir -p build
+	cd infra && $(PULUMI_ENV) pulumi stack output --json --stack aws > ../build/aws-outputs.json
+	.venv/bin/python scripts/render_k8s.py build/aws-outputs.json $(TAG) $(AWS_REGION_REAL) build/k8s/aws
 
-k8s-logs:
-	$(KUBE) -n fraud logs deploy/fraud-review --tail=100
+aws-app-up: aws-manifests
+	.venv/bin/python -m infra.guards aws-k8s
+	KUBECONFIG="$$FRAUD_KUBECONFIG" kubectl apply -f build/k8s/aws/
 
 # End-to-end browser check against a running app (make serve, or the pod at :8080).
 URL ?= http://localhost:8000

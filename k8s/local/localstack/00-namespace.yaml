@@ -1,0 +1,8 @@
+# LocalStack in its own namespace, so removing the app never removes the AWS emulator.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: localstack
+  labels:
+    app.kubernetes.io/part-of: fraud-review
+    pod-security.kubernetes.io/enforce: baseline

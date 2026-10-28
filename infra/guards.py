@@ -1,8 +1,10 @@
 """Checks that run before any kubectl, docker or Pulumi command in the Makefile.
 
     python -m infra.guards token   LocalStack auth token is set (never printed)
+    python -m infra.guards context kube context "orbstack" exists
     python -m infra.guards local   kube context "orbstack" exists and LocalStack answers
     python -m infra.guards aws     a named AWS profile (not "default") and CONFIRM_REAL_AWS=yes
+    python -m infra.guards aws-k8s the above, plus the EKS cluster's own kubeconfig
 
 Each check stops with a one-line reason instead of letting a command reach the wrong
 cluster or account.
@@ -18,11 +20,15 @@ LOCALSTACK_HEALTH = "http://localhost:4566/_localstack/health"
 DOTENV = Path(__file__).resolve().parent.parent / ".env"
 
 
-def check_local(contexts, localstack_ok):
+def check_context(contexts):
     if "orbstack" not in contexts:
         raise SystemExit(
             "refusing: no kube context named orbstack. Turn on OrbStack's Kubernetes first."
         )
+
+
+def check_local(contexts, localstack_ok):
+    check_context(contexts)
     if not localstack_ok:
         raise SystemExit(
             f"refusing: LocalStack does not answer at {LOCALSTACK_HEALTH}. Run make localstack-up."
@@ -43,6 +49,12 @@ def check_aws(env):
         # AWS SDKs prefer these over AWS_PROFILE, so they could point at another account.
         if env.get(variable):
             raise SystemExit(f"refusing: unset {variable}; credentials come only from AWS_PROFILE.")
+    if env.get("CONFIRM_REAL_AWS") != "yes":
+        raise SystemExit("refusing: this touches real AWS. Set CONFIRM_REAL_AWS=yes to go ahead.")
+
+
+def check_kubeconfig(env):
+    """Before applying k8s/aws/: only the EKS cluster's own kubeconfig, never ~/.kube/config."""
     kubeconfig = env.get("FRAUD_KUBECONFIG", "")
     if not kubeconfig:
         raise SystemExit("refusing: set FRAUD_KUBECONFIG to the EKS cluster's own kubeconfig file.")
@@ -50,8 +62,6 @@ def check_aws(env):
         raise SystemExit(
             "refusing: ~/.kube/config holds other clusters; use a kubeconfig for this cluster only."
         )
-    if env.get("CONFIRM_REAL_AWS") != "yes":
-        raise SystemExit("refusing: this touches real AWS. Set CONFIRM_REAL_AWS=yes to go ahead.")
 
 
 def token_in_dotenv(dotenv):
@@ -97,12 +107,17 @@ def main(argv):
     check = argv[1] if len(argv) > 1 else ""
     if check == "token":
         check_token(os.environ, DOTENV)
+    elif check == "context":
+        check_context(kube_contexts())
     elif check == "local":
         check_local(kube_contexts(), localstack_answers())
     elif check == "aws":
         check_aws(os.environ)
+    elif check == "aws-k8s":
+        check_aws(os.environ)
+        check_kubeconfig(os.environ)
     else:
-        raise SystemExit("usage: python -m infra.guards token|local|aws")
+        raise SystemExit("usage: python -m infra.guards token|context|local|aws|aws-k8s")
     print(f"guard {check}: ok")
 
 

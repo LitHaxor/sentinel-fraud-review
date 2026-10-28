@@ -1,0 +1,9 @@
+# The app's namespace. Pod Security "restricted": pods must run as non-root, without
+# privilege escalation or extra capabilities.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fraud
+  labels:
+    app.kubernetes.io/part-of: fraud-review
+    pod-security.kubernetes.io/enforce: restricted

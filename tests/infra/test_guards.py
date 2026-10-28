@@ -58,19 +58,26 @@ def test_aws_refuses_access_key_variables(tmp_path):
         guards.check_aws(env)
 
 
-def test_aws_refuses_missing_kubeconfig(tmp_path):
+def test_aws_infrastructure_does_not_need_a_kubeconfig(tmp_path):
+    # Pulumi only creates AWS resources now; the kubeconfig matters when the manifests are applied.
     env = safe_aws_env(tmp_path)
     del env["FRAUD_KUBECONFIG"]
+    guards.check_aws(env)
+
+
+def test_kubeconfig_is_required_for_the_aws_manifests(tmp_path):
     with pytest.raises(SystemExit, match="FRAUD_KUBECONFIG"):
-        guards.check_aws(env)
+        guards.check_kubeconfig({})
 
 
-def test_aws_refuses_the_default_kubeconfig(tmp_path):
+def test_the_default_kubeconfig_is_refused(tmp_path):
     # ~/.kube/config holds other clusters, production among them.
-    env = safe_aws_env(tmp_path)
-    env["FRAUD_KUBECONFIG"] = str(Path.home() / ".kube" / "config")
     with pytest.raises(SystemExit, match="kubeconfig"):
-        guards.check_aws(env)
+        guards.check_kubeconfig({"FRAUD_KUBECONFIG": str(Path.home() / ".kube" / "config")})
+
+
+def test_a_cluster_specific_kubeconfig_is_accepted(tmp_path):
+    guards.check_kubeconfig(safe_aws_env(tmp_path))
 
 
 def test_token_required_and_never_echoed(tmp_path):
@@ -94,3 +101,12 @@ def test_empty_token_in_dotenv_is_refused(tmp_path):
     dotenv.write_text("LOCALSTACK_AUTH_TOKEN=\n")
     with pytest.raises(SystemExit, match="LOCALSTACK_AUTH_TOKEN"):
         guards.check_token({}, dotenv)
+
+
+def test_context_guard_refuses_without_orbstack():
+    with pytest.raises(SystemExit, match="orbstack"):
+        guards.check_context(["gke_prod", "eks_prod"])
+
+
+def test_context_guard_accepts_orbstack():
+    guards.check_context(["gke_prod", "orbstack"])

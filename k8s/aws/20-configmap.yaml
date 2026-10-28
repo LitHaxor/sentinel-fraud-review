@@ -1,0 +1,21 @@
+# App settings on AWS. The placeholder values come from `pulumi stack output` (make aws-manifests).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-review-config
+  namespace: fraud
+  labels:
+    app.kubernetes.io/name: fraud-review
+data:
+  STORE: dynamodb
+  STREAM_SOURCE: kinesis
+  MODEL_SOURCE: s3
+  AWS_REGION: ${AWS_REGION}
+  MODEL_BUCKET: ${MODEL_BUCKET}
+  MODEL_CACHE_DIR: /models
+  TABLE_TRANSACTIONS: fraud-transactions
+  TABLE_HISTORY: fraud-history
+  TABLE_META: fraud-meta
+  STREAM_NAME: fraud-transactions
+  STREAM_ON_START: "true"
+  STREAM_INTERVAL_SECONDS: "2"

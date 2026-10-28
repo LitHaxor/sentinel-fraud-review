@@ -1,12 +1,10 @@
-# LocalStack + OrbStack. FRAUD_BASE_MODEL_DIR and FRAUD_IMAGE are set by `make infra-up`.
+# AWS resources in LocalStack (running in OrbStack's Kubernetes). FRAUD_BASE_MODEL_DIR is set by `make infra-up`.
 config:
   pulumi:disable-default-providers:
     - "*"
   fraud:target: local
   fraud:region: us-east-1
-  fraud:image: fraud-review:dev
   fraud:localstackUrl: http://localhost:4566
-  fraud:podLocalstackUrl: http://host.docker.internal:4566
   fraud:adapterDir: ../models/adapters/qwen2.5-0.5b
   fraud:bestJson: ../models/best.json
 encryptionsalt: v1:x7s+hyc/uK0=:v1:c1av/Tuknnkfd1iN:y9J6Hg0vDbEfJjUn41dxHi/Fk0sqXw==
