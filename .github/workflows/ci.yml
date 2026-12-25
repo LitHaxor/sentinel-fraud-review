@@ -78,7 +78,7 @@ jobs:
           uv pip install -r requirements/dev.txt
           uv pip install -e .
       - name: Cache the base model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
           key: hf-${{ hashFiles('models/best.json') }}
@@ -110,7 +110,7 @@ jobs:
         run: scripts/docker_smoke.sh app fraud-review:ci
 
       - name: Cache the base model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
           key: hf-${{ hashFiles('models/best.json') }}
